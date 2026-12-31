@@ -7,7 +7,13 @@ using Steamworks;
 using MM=Steamworks.SteamMatchmaking;
 namespace KLAX {
  internal static class Code {
-    const string Letters="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    internal const string Letters="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    internal static string Clean(string input){
+        if(String.IsNullOrWhiteSpace(input))return "";
+        string s=input.Trim().ToUpperInvariant().Replace("-","").Replace(" ","");
+        if(s.Length>13 || s.Any(c=>Letters.IndexOf(c)<0))return "";
+        return s;
+    }
     const ulong Common=0x0186000000000000UL;
     internal static string Print(ulong v){
         int count=(v>>32)==(Common>>32)?7:13;
@@ -17,7 +23,7 @@ namespace KLAX {
         return count==7?s.Insert(3,"-"):s.Insert(4,"-").Insert(9,"-");
     }
     internal static ulong Read(string s){
-        s=s.Trim().ToUpperInvariant().Replace("-","").Replace(" ","");
+        s=Clean(s);
         if(s.Length!=7 && s.Length!=13)return 0;
         ulong v=0;
         foreach(char c in s){
@@ -29,14 +35,14 @@ namespace KLAX {
  }
  public sealed partial class Room : MonoBehaviour {
     const string Map="8C88FE3329F198A916D555E2726760E4486CB37907A0D4E7079502E84987B2F8";
-    static string Version {get{return "1.6.2/"+SteamApps.GetAppBuildId()+"/"+Map;}}
+    static string Version {get{return "1.6.2-beta.2/"+SteamApps.GetAppBuildId()+"/"+Map;}}
     static Room instance;
     internal static bool Visible {get{return instance && instance.open;}}
     internal static string Mode {get{return !instance||!instance.playing?"solo":instance.host?"host":"guest";}}
     internal static string Peers {get{return instance?instance.roster:"";}}
     static string FileName {get{return Path.Combine(BepInEx.Paths.GameRootPath,"KLAX.cm1");}}
     Creator.CreatorManager editor;
-    bool host,playing,open,ready,starting;
+    bool host,playing,open,ready,starting,keypad;
     string typed="",roster="",ticket="",status="";
     CSteamID lobby,owner,lookup;
     float refresh,deadline;
@@ -83,6 +89,24 @@ namespace KLAX {
         lobby=lookup=owner=CSteamID.Nil;roster="";pending=0;seats.Clear();ready=false;status="";
     }
     bool Blank(){return editor && String.IsNullOrEmpty(editor.MapName.text)&&!FindObjectOfType<Creator.BaseCreator>();}
+    bool CanSolo(){return !open&&!starting&&!playing&&pending==0&&!lobby.IsValid()&&Blank();}
+    void Solo(bool play){
+        if(!CanSolo())return;
+        if(!File.Exists(FileName)){status="KLAX.cm1 missing. Extract the ZIP in the game folder.";open=true;return;}
+        editor._Load(FileName);
+        if(String.IsNullOrEmpty(editor.MapName.text)){status="Map load failed";open=true;return;}
+        Sector.Logger.LogInfo("Editor loaded "+editor.MapName.text);
+        if(play)editor.PlayMap();
+    }
+    internal static void Toggle(){
+        if(!instance||instance.starting)return;
+        var r=instance;
+        r.keypad=false;r.open=!r.open;
+        if(r.open&&!r.playing&&!r.lobby.IsValid()&&r.pending==0){
+            r.status="";
+            r.Check();
+        }
+    }
     bool Check(){
         if(!Blank()){status="Open a blank Level Editor first.";return false;}
         if(!FileOK()){status="KLAX.cm1   /   Install the matching map beside the EXE.";return false;}
@@ -175,16 +199,27 @@ namespace KLAX {
     void Update(){
         if(instance!=this||starting)return;
         try{
-            if(Input.GetKeyDown(KeyCode.F9)){
-                open=!open;
-                if(open&&!playing&&!lobby.IsValid())Check();
-            }
+            if(Input.GetKeyDown(KeyCode.F9))Toggle();
+            else if(Input.GetKeyDown(KeyCode.F7))Solo(false);
             float now=Time.realtimeSinceStartup;
             if(pending!=0&&pending!=3&&now>deadline){Leave();status="Steam timeout";}
             if(lobby.IsValid()&&now>=refresh){refresh=now+.45f;Poll();}
         }catch(Exception ex){Sector.Logger.LogWarning(ex);Leave();status="Room unavailable";}
     }
     GUIStyle heading,line,field,button;
+    void DrawKeys(){
+        GUI.Label(new Rect(16,46,508,32),typed.Length==0?"Room code":typed,field);
+        for(int i=0;i<Code.Letters.Length;i++){
+            char c=Code.Letters[i];
+            if(GUI.Button(new Rect(18+(i%8)*64,84+(i/8)*46,56,41),c.ToString(),button)){
+                if(typed.Length<13)typed+=c;
+            }
+        }
+        if(GUI.Button(new Rect(18,277,116,42),"Clear",button))typed="";
+        if(GUI.Button(new Rect(142,277,116,42),"Backspace",button)&&typed.Length>0)typed=typed.Substring(0,typed.Length-1);
+        if(GUI.Button(new Rect(266,277,116,42),"Done",button))keypad=false;
+        if(GUI.Button(new Rect(390,277,132,42),"Find code",button)){keypad=false;Find();}
+    }
     void OnGUI(){
         if(instance!=this || !open)return;
         var old=GUI.matrix;var color=GUI.color;
@@ -201,15 +236,19 @@ namespace KLAX {
             }
             GUI.color=new Color(.044f,.065f,.085f,.99f);GUI.DrawTexture(new Rect(0,0,540,336),Texture2D.whiteTexture);
             GUI.color=new Color(.47f,.90f,1);GUI.DrawTexture(new Rect(0,0,540,3),Texture2D.whiteTexture);
-            GUI.Label(new Rect(0,12,540,35),"KLAX    /    SHARED RADAR     1.6",heading);
+            GUI.Label(new Rect(0,9,540,35),"KLAX    /    SHARED RADAR",heading);
             GUI.color=Color.white;
+            if(keypad && !lobby.IsValid() && pending==0){DrawKeys();return;}
             if(!lobby.IsValid()){
                 GUI.Label(new Rect(10,51,520,36),"Steam friends   /   1 host + 3 guests",line);
                 if(!playing && (pending==0||pending==3)){
                     if(pending==0){
                         if(GUI.Button(new Rect(40,96,460,40),"Create room",button))Create();
-                        typed=GUI.TextField(new Rect(40,156,260,42),typed,19,field);
-                        if(GUI.Button(new Rect(310,156,190,42),"Find code",button))Find();
+                        typed=GUI.TextField(new Rect(40,156,240,42),typed,19,field);
+                        if(GUI.Button(new Rect(288,156,76,42),"Keys",button)){
+                            typed=Code.Clean(typed);GUI.FocusControl(null);keypad=true;
+                        }
+                        if(GUI.Button(new Rect(372,156,128,42),"Find code",button))Find();
                     }else{
                         if(GUI.Button(new Rect(40,136,220,42),"Back",button))Leave();
                         if(GUI.Button(new Rect(280,136,220,42),"Join",button))Join();
@@ -240,7 +279,7 @@ namespace KLAX {
                 if(!playing && GUI.Button(new Rect(40,279,160,36),"Leave",button))Leave();
                 GUI.Label(new Rect(0,245,540,30),status,line);
             }
-            if(GUI.Button(new Rect(336,279,168,36),"Close    F9",button))open=false;
+            if(GUI.Button(new Rect(336,279,168,36),"Close    F9",button))Toggle();
         }finally{GUI.matrix=old;GUI.depth=depth;GUI.color=color;}
     }
  }

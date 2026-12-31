@@ -1,12 +1,12 @@
-# KLAX Events 1.6.2 Beta 1
+# KLAX Events 1.6.2 Beta 2
 
 [One-page player guide (PDF)](KLAX-Events.pdf) · All 16 events, what to do and which runways to use.
 
-Download **KLAX-Mod.zip** from **Releases → v1.6.2-beta.1 → Assets**. This ZIP contains the compiled plugin, matching map and player guides. GitHub's source archives omit the plugin.
+Download **KLAX-Mod.zip** from **Releases → v1.6.2-beta.2 → Assets**. This ZIP contains the compiled plugin, matching map and player guides. GitHub's source archives omit the plugin.
 
 Tested on Windows with Mini Airways on Steam branch `mod_feat`, build 27814155. This add-on uses the branch's BepInEx installation and Base Mod. It activates on the four-runway KLAX map supplied here.
 
-**Playing with friends?** The host and every guest must install the same ZIP on the same game build. The shared radar checks the plugin version, Steam build ID and exact map file. No Workshop subscription is required. Use **F9** in a blank Level Editor.
+**Playing with friends?** The host and every guest must install the same ZIP on the same game build. The shared radar checks the plugin version, Steam build ID and exact map file. No Workshop subscription is required. Select **KLAX Multiplayer** in a blank Level Editor. Beta 1 players must upgrade together. The map is unchanged.
 
 For the map alone, stay on the regular game and open `KLAX.cm1` in **Level Editor → Load Map** or subscribe to [KLAX on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3867416225) if available. Base multiplayer requires a Public Workshop item. Its lobby can be private. Custom events and shared radar require the MOD branch.
 
@@ -19,12 +19,15 @@ For the map alone, stay on the regular game and open `KLAX.cm1` in **Level Edito
 
 ## SteamOS and Steam Deck · experimental
 
-Steam lists a Linux build of mod_feat. Native Linux, Proton and cross-platform rooms have not been tested. Try solo before inviting friends.
+The Windows MOD build under Proton is the closest match to the tested setup. Steam also lists a native Linux MOD build. Neither route nor cross-platform multiplayer has been verified on SteamOS. Try solo first.
 
-1. In Desktop Mode, select **mod_feat** and start the game once. Close it, then use **Manage → Browse local files**. Check for the branch's BepInEx installation. If missing, confirm the branch and download before continuing.
-2. Open the ZIP in Ark and extract its contents directly into the game folder. Merge directories and preserve capitalization. Verify `KLAX.cm1` and `BepInEx/plugins/KLAXEvents.dll` relative to the game folder. Map F7, F8 and F9 to controller buttons using Steam Input, or use a keyboard. Use the trackpad as a mouse for the radar.
-3. Launch through Steam. Check for `Loading [KLAX Events 1.6.2]` in `BepInEx/LogOutput.log` and test **F7 → Play → F8**. If there is no BepInEx log on native Linux, check the [Linux launcher instructions](https://docs.bepinex.dev/master/articles/advanced/steam_interop.html) for the installed loader.
-4. For a Proton fallback, force Proton in **Properties → Compatibility**, wait for the Windows build to install and check the ZIP paths again. Only if the Windows build includes `winhttp.dll` and the loader fails to start, try `WINEDLLOVERRIDES="winhttp=n,b" %command%` in the game's empty **Launch Options**. Preserve any custom options. Remove the override when switching back to native Linux. See [BepInEx under Proton](https://docs.bepinex.dev/articles/advanced/proton_wine.html).
+1. In Desktop Mode, select **mod_feat**. To use Proton, enable **Properties > Compatibility > Force the use of a specific Steam Play compatibility tool** and choose a supported Proton release. Wait for Steam to finish changing builds.
+2. Use **Manage > Browse local files**. For Proton, look for `MiniAirways.exe`, `winhttp.dll` and `BepInEx`. Extract the ZIP contents directly into this folder, merging directories and preserving capitalization. Verify `KLAX.cm1` and `BepInEx/plugins/KLAXEvents.dll`.
+3. Start through Steam. If the Windows loader does not start and the supplied `winhttp.dll` exists, use `WINEDLLOVERRIDES="winhttp=n,b" %command%` in empty **Launch Options**. Preserve existing options. [BepInEx Proton instructions](https://docs.bepinex.dev/articles/advanced/proton_wine.html)
+4. Set the right trackpad to mouse and R2 to left click in Steam Input. Map L2 to right click to cancel a guest selection. Use the buttons below. **Keys** opens a room-code keypad without the Steam keyboard. Full View expands the sector until restart.
+5. If the buttons are missing in a blank Level Editor, look for `KLAX Events 1.6.2.2` in a fresh `BepInEx/LogOutput.log`. A missing or stale log suggests the loader did not start. Check the branch, launch options and extraction folder.
+
+For native Linux, remove the Proton override, disable forced compatibility and check the installed Linux loader and Base Mod before extracting again. Follow the [Linux launcher instructions](https://docs.bepinex.dev/master/articles/advanced/steam_interop.html) for that loader. The room checks the Steam build ID, plugin version and map. A matching build alone does not guarantee cross-platform play.
 
 ## Language
 
@@ -33,8 +36,8 @@ Event titles, timers, instructions, warnings and station status follow each play
 ## Start a shift
 
 1. Complete the installation above. For solo play, the bundled map works without a Workshop subscription.
-2. Launch through Steam. Open **Level Editor**, press **F7** in the empty editor and select **Play**. You can also use **Load Map** and choose the CM1 file.
-3. Look for **KLAX / Extended airspace** above the map. Press **F8** to open the maximum view immediately. Restart the shift to return to the starting view.
+2. Launch through Steam. Open **Level Editor**, select **KLAX Solo** in a blank editor to launch immediately. **F7** loads the map for editing instead. Select **Play** when ready. You can also use **Load Map** and choose the CM1 file.
+3. Look for **KLAX / Extended airspace** above the map. Select **Full View** or press **F8** to open the maximum view immediately. Restart the shift to return to the starting view.
 4. Use the game's speed controls to fast-forward. For 5× speed, close the game and set `EnableFiveSpeed = true` in `BepInEx\config\com.mini.airways.basemod.cfg` before restarting. Base Mod 1.2.37 disables this option by default. Both aircraft and the event countdown accelerate. At 5× the first event arrives about 9–15 seconds into normal gameplay. The intro and paused time are excluded.
 
 ### Why a departure can fly through its exit
@@ -50,11 +53,11 @@ The circled wind arrow points downwind. For an arrow pointing inland, use westbo
 The host runs the only live shift. Guests can work arrivals from a simplified radar display. Steam messages and control requests were tested locally. A live connection between different Steam accounts still needs verification.
 
 1. Everyone extracts the same **KLAX-Mod.zip** into their own game folder on the same **mod_feat** build. Use separate online Steam accounts that are friends with the host. Windows is the tested platform.
-2. In a **blank Level Editor**, press **F9**. The host selects **Create room** and shares the code privately with friends. Use **Copy** to share it exactly. The code identifies a Steam lobby. Never post it publicly.
-3. Guests enter the code and select **Find code**. Check the host name and choose **Join**. The host clicks **Approve** for each expected guest. Guests click **Ready**. Everyone must have the exact supplied map file next to the game executable. Re-exporting the map changes its file fingerprint.
-4. Choose **Start shift** on the host. The room loads the map for all ready players. A host can also start alone, open **F9** during play and approve late guests. Close the panel before controlling aircraft. The shift continues while the panel is open.
+2. In a **blank Level Editor**, select **KLAX Multiplayer** or press **F9**. The host selects **Create room** and shares the code privately with friends. Use **Copy** to share it exactly. The code identifies a Steam lobby. Never post it publicly.
+3. Guests type the code or use **Keys** and select **Find code**. Check the host name and choose **Join**. The host clicks **Approve** for each expected guest. Guests click **Ready**. Everyone must have the exact supplied map file next to the game executable. Re-exporting the map changes its file fingerprint.
+4. Choose **Start shift** on the host. The room loads the map for all ready players. A host can also start alone, select **Multiplayer** or press **F9** during play and approve late guests. Close the panel before controlling aircraft. The shift continues while the panel is open.
 5. Guests click a cyan arrival, then click open air for a heading or a runway button for a landing request. Right-click cancels selection. Yellow indicates selection, green indicates landing, and × marks a closed runway end. The aircraft approaches from the nearer end. A request may be declined due to traffic, a closure, an existing command or the host's landing rules. Check the resulting track and coordinate with the host.
-6. The host handles departures, waypoints, upgrades, score, pause, speed and F8. Agree on who handles each arrival. The plugin shares events, alert phases, traffic positions, runway availability, wind, camera extent and protected zones. Guests do not receive a full copy of the host's HUD, upgrade state, progress or achievements.
+6. The host handles departures, waypoints, upgrades, score, pause, speed and Full View. Agree on who handles each arrival. The plugin shares events, alert phases, traffic positions, runway availability, wind, camera extent and protected zones. Guests do not receive a full copy of the host's HUD, upgrade state, progress or achievements.
 7. A brief network interruption clears the guest display after three seconds. The plugin retries the link while the Steam room is intact. If you leave the room, rejoin with its code from a fresh editor. The host can approve you again. Exiting the host shift closes the room. There is no host migration.
    
 The room panel uses English controls. In-flight event and station messages follow each player's settings. If a code fails, confirm both players are online, are Steam friends and have matching versions. Ignore old Role and SteamFriends config entries. For solo, use F7 and Play.

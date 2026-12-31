@@ -6,7 +6,7 @@ using BepInEx;
 using UnityEngine;
 
 namespace KLAX {
- [BepInPlugin("local.klax.events","KLAX Events","1.6.2")]
+ [BepInPlugin("local.klax.events","KLAX Events","1.6.2.2")]
  public sealed class Plugin : BaseUnityPlugin {
     void Awake(){
         Sector.Logger=Logger;
@@ -33,8 +33,6 @@ namespace KLAX {
             Logger.LogInfo("Custom map scene ready.");
             target.gameObject.AddComponent<Sector>();
         }
-        var editor=FindObjectOfType<Creator.CreatorManager>();
-        if(editor && !editor.GetComponent<QuickLoad>())editor.gameObject.AddComponent<QuickLoad>();
     }
     Level03Manager level;
     Camera cam;
@@ -59,6 +57,8 @@ namespace KLAX {
     void OnDisable(){ ResetScene(); }
     void ResetScene(){
         lowExit=null;nextExitCheck=0;
+        if(controls)Destroy(controls.gameObject);
+        controls=null;
         StopStation();points=0;
         Restore();
         level=null; strips=null; clock=null; cam=null; failed=fullView=false;
@@ -165,7 +165,7 @@ namespace KLAX {
     }
     // The stock airspace card also raises the inbound growth ceiling.
     // Clamp after its tween so repeated upgrades cannot expose the map edge.
-    void LateUpdate(){ClampView();}
+    void LateUpdate(){ClampView();UpdateControls();}
     void ClampView(){
         if(failed||clock==null||guest||!level||!cam||cameraLimit<=0)return;
         if(level.MaximumCameraSizeByInbound>cameraLimit)level.MaximumCameraSizeByInbound=cameraLimit;
@@ -354,18 +354,6 @@ namespace KLAX {
                     nextFlight=elapsed+(Spawn(generated==0?-1:1,generated==0?-7.1f:-2.4f,"FIR10"+(generated+1))?28:3);
                 detail=(elapsed<26?"Fire spreading":clock.Remaining<18?"Fire contained":"Avoid fire zone")+"   /   Tankers "+generated+" of 2";
                 CheckAirspace(elapsed,false);return;
-        }
-    }
- }
- public sealed class QuickLoad : MonoBehaviour {
-    void Update(){
-        if(Room.Visible||!Input.GetKeyDown(KeyCode.F7)) return;
-        var editor=GetComponent<Creator.CreatorManager>();
-        if(!editor || !String.IsNullOrEmpty(editor.MapName.text) || FindObjectOfType<Creator.BaseCreator>())return;
-        string path=System.IO.Path.Combine(Paths.GameRootPath,"KLAX.cm1");
-        if(System.IO.File.Exists(path)){
-            editor._Load(path);
-            Sector.Logger.LogInfo("Editor loaded "+editor.MapName.text);
         }
     }
  }

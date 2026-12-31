@@ -73,7 +73,7 @@ namespace KLAX {
             if(!uiFont){
                 string family=language=="zh-Hans"?"Microsoft YaHei":language=="zh-Hant"?"Microsoft JhengHei":
                 language=="ko"?"Malgun Gothic":language=="ja"?"Yu Gothic":language=="ar"?"Arial":"Segoe UI";
-                uiFont=Font.CreateDynamicFontFromOSFont(new[]{family,"Segoe UI","Arial","Microsoft YaHei","Microsoft JhengHei","Yu Gothic","Meiryo","Malgun Gothic"},24);
+                uiFont=Font.CreateDynamicFontFromOSFont(new[]{family,"Segoe UI","Arial","Noto Sans","Liberation Sans","DejaVu Sans","Noto Sans CJK SC","Noto Sans CJK TC","Noto Sans CJK JP","Noto Sans CJK KR","Noto Sans Arabic","Microsoft YaHei","Microsoft JhengHei","Yu Gothic","Meiryo","Malgun Gothic"},24);
             }
             title=new GUIStyle(GUI.skin.label);caption=new GUIStyle(GUI.skin.label);
             title.alignment=caption.alignment=TextAnchor.MiddleCenter;
@@ -115,7 +115,7 @@ namespace KLAX {
         Fit(new Rect(x,Screen.height-35*s,width,28*s),line,caption);
         if(!guest||!Connected)return;
         var e=Event.current;
-        bool click=e.type==EventType.MouseDown && e.button==0 && !remote.Paused;
+        bool click=e.type==EventType.MouseDown && e.button==0 && !remote.Paused && !(controls && controls.Contains(e.mousePosition));
         if(e.type==EventType.MouseDown && e.button==1)selectedPlane=0;
         float nearest=19*s;
         int pick=0;
