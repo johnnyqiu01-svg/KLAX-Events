@@ -1,6 +1,5 @@
 using System;
 using UnityEngine;
-using UnityEngine.Localization.Settings;
 
 namespace KLAX {
  public sealed partial class Sector {
@@ -66,15 +65,9 @@ namespace KLAX {
     static readonly Color Cyan=new Color(.45f,.91f,1);
     string Local(string text){return language=="ar"?ArabicSupport.ArabicFixer.Fix(text,false,false):text;}
     void Fonts(float scale){
-        var locale=LocalizationSettings.SelectedLocale;
-        string code=locale==null?"en":locale.Identifier.Code;
-        if(title==null || lastCode!=code){
-            lastCode=code;language=Words.Locale(code);words=Words.Rows[language];
-            if(!uiFont){
-                string family=language=="zh-Hans"?"Microsoft YaHei":language=="zh-Hant"?"Microsoft JhengHei":
-                language=="ko"?"Malgun Gothic":language=="ja"?"Yu Gothic":language=="ar"?"Arial":"Segoe UI";
-                uiFont=Font.CreateDynamicFontFromOSFont(new[]{family,"Segoe UI","Arial","Noto Sans","Liberation Sans","DejaVu Sans","Noto Sans CJK SC","Noto Sans CJK TC","Noto Sans CJK JP","Noto Sans CJK KR","Noto Sans Arabic","Microsoft YaHei","Microsoft JhengHei","Yu Gothic","Meiryo","Malgun Gothic"},24);
-            }
+        string code=Ui.Language;
+        if(title==null || lastCode!=code || uiFont!=Ui.Face){
+            lastCode=language=code;words=Words.Rows[language];uiFont=Ui.Face;
             title=new GUIStyle(GUI.skin.label);caption=new GUIStyle(GUI.skin.label);
             title.alignment=caption.alignment=TextAnchor.MiddleCenter;
             title.richText=caption.richText=false;

@@ -6,7 +6,7 @@ using BepInEx;
 using UnityEngine;
 
 namespace KLAX {
- [BepInPlugin("local.klax.events","KLAX Events","1.6.2.2")]
+ [BepInPlugin("local.klax.events","KLAX Events","1.6.2.3")]
  public sealed class Plugin : BaseUnityPlugin {
     void Awake(){
         Sector.Logger=Logger;

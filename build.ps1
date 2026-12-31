@@ -10,5 +10,5 @@ $refs='mscorlib','netstandard','System','System.Core','Assembly-CSharp','UnityEn
 $flags=@('/noconfig','/nologo','/codepage:65001','/target:library','/nostdlib+','/optimize+',"/reference:$game\BepInEx\core\BepInEx.dll")
 foreach($ref in $refs){ $flags+="/reference:$managed\$ref.dll" }
 $output=Join-Path $PSScriptRoot 'KLAXEvents.dll'
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" @flags "/out:$output" "$PSScriptRoot\Controls.cs" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Dispatch.cs" "$PSScriptRoot\Formation.cs" "$PSScriptRoot\Station.cs" "$PSScriptRoot\SteamLink.cs" "$PSScriptRoot\Wire.cs" "$PSScriptRoot\Words.cs" "$PSScriptRoot\Radar.cs" "$PSScriptRoot\Extra.cs" "$PSScriptRoot\Room.cs" "$PSScriptRoot\Phrases.cs"
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" @flags "/out:$output" "$PSScriptRoot\Ui.cs" "$PSScriptRoot\Controls.cs" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Dispatch.cs" "$PSScriptRoot\Formation.cs" "$PSScriptRoot\Station.cs" "$PSScriptRoot\SteamLink.cs" "$PSScriptRoot\Wire.cs" "$PSScriptRoot\Words.cs" "$PSScriptRoot\Radar.cs" "$PSScriptRoot\Extra.cs" "$PSScriptRoot\Room.cs" "$PSScriptRoot\Phrases.cs"
 if($LASTEXITCODE){ throw 'Compilation failed' }

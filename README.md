@@ -1,12 +1,12 @@
-# KLAX Events 1.6.2 Beta 2
+# KLAX Events 1.6.2 Beta 3
 
 [One-page player guide (PDF)](KLAX-Events.pdf) · All 16 events, what to do and which runways to use.
 
-Download **KLAX-Mod.zip** from **Releases → v1.6.2-beta.2 → Assets**. This ZIP contains the compiled plugin, matching map and player guides. GitHub's source archives omit the plugin.
+Download **KLAX-Mod.zip** from **Releases → v1.6.2-beta.3 → Assets**. This ZIP contains the compiled plugin, matching map and player guides. GitHub's source archives omit the plugin.
 
 Tested on Windows with Mini Airways on Steam branch `mod_feat`, build 27814155. This add-on uses the branch's BepInEx installation and Base Mod. It activates on the four-runway KLAX map supplied here.
 
-**Playing with friends?** The host and every guest must install the same ZIP on the same game build. The shared radar checks the plugin version, Steam build ID and exact map file. No Workshop subscription is required. Select **KLAX Multiplayer** in a blank Level Editor. Beta 1 players must upgrade together. The map is unchanged.
+**Playing with friends?** The host and every guest must install the same ZIP on the same game build. The shared radar checks the plugin version, Steam build ID and exact map file. No Workshop subscription is required. Select **KLAX Multiplayer** in a blank Level Editor. Beta 1 and Beta 2 players must upgrade together. The map is unchanged.
 
 For the map alone, stay on the regular game and open `KLAX.cm1` in **Level Editor → Load Map** or subscribe to [KLAX on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3867416225) if available. Base multiplayer requires a Public Workshop item. Its lobby can be private. Custom events and shared radar require the MOD branch.
 
@@ -23,15 +23,19 @@ The Windows MOD build under Proton is the closest match to the tested setup. Ste
 
 1. In Desktop Mode, select **mod_feat**. To use Proton, enable **Properties > Compatibility > Force the use of a specific Steam Play compatibility tool** and choose a supported Proton release. Wait for Steam to finish changing builds.
 2. Use **Manage > Browse local files**. For Proton, look for `MiniAirways.exe`, `winhttp.dll` and `BepInEx`. Extract the ZIP contents directly into this folder, merging directories and preserving capitalization. Verify `KLAX.cm1` and `BepInEx/plugins/KLAXEvents.dll`.
-3. Start through Steam. If the Windows loader does not start and the supplied `winhttp.dll` exists, use `WINEDLLOVERRIDES="winhttp=n,b" %command%` in empty **Launch Options**. Preserve existing options. [BepInEx Proton instructions](https://docs.bepinex.dev/articles/advanced/proton_wine.html)
+3. Start through Steam. If the Windows loader does not start and the supplied `winhttp.dll` exists, use `WINEDLLOVERRIDES="winhttp.dll=n,b" %command%` in empty **Launch Options**. Preserve existing options. [BepInEx Proton instructions](https://github.com/BepInEx/bepinex-docs/blob/master/articles/advanced/steam_interop.md#protonwine)
 4. Set the right trackpad to mouse and R2 to left click in Steam Input. Map L2 to right click to cancel a guest selection. Use the buttons below. **Keys** opens a room-code keypad without the Steam keyboard. Full View expands the sector until restart.
-5. If the buttons are missing in a blank Level Editor, look for `KLAX Events 1.6.2.2` in a fresh `BepInEx/LogOutput.log`. A missing or stale log suggests the loader did not start. Check the branch, launch options and extraction folder.
+5. If the buttons are missing in a blank Level Editor, look for `KLAX Events 1.6.2.3` in a fresh `BepInEx/LogOutput.log`. A missing or stale log suggests the loader did not start. Check the branch, launch options and extraction folder.
+
+Proton runs the Windows version through Wine. The override lets the MOD branch load its own winhttp.dll before Wine's built-in copy. Use it only for this game under Proton. The plugin looks for Windows and Linux fonts, then tries fonts already loaded by the game. If no font covers the controls, it uses English and logs a KLAX font warning. Select the game language again after restarting with suitable fonts installed.
 
 For native Linux, remove the Proton override, disable forced compatibility and check the installed Linux loader and Base Mod before extracting again. Follow the [Linux launcher instructions](https://docs.bepinex.dev/master/articles/advanced/steam_interop.html) for that loader. The room checks the Steam build ID, plugin version and map. A matching build alone does not guarantee cross-platform play.
 
 ## Language
 
-Event titles, timers, instructions, warnings and station status follow each player's selected game language. The MOD build exposes 15 languages. Changes take effect when the plugin draws again. Unknown codes fall back to English. Map labels, runway designators and callsigns stay the same for everyone. See the [translated event guide](Languages.md).
+The editor buttons, in-flight controls, lobby, keypad, errors and event alerts follow the language selected in Mini Airways. The instructions below use the English names. The game supports English, Arabic, Simplified Chinese, Traditional Chinese, Dutch, French, German, Japanese, Korean, Polish, Portuguese, Russian, Spanish, Turkish and Ukrainian on the tested MOD build.
+
+Switching language refreshes the text and font. Arabic labels are shaped for right-to-left reading. Room codes, player names, map labels, callsigns and F7/F8/F9 stay unchanged. Unknown languages use English for the controls. See the [translated event guide](Languages.md).
 
 ## Start a shift
 
@@ -60,7 +64,7 @@ The host runs the only live shift. Guests can work arrivals from a simplified ra
 6. The host handles departures, waypoints, upgrades, score, pause, speed and Full View. Agree on who handles each arrival. The plugin shares events, alert phases, traffic positions, runway availability, wind, camera extent and protected zones. Guests do not receive a full copy of the host's HUD, upgrade state, progress or achievements.
 7. A brief network interruption clears the guest display after three seconds. The plugin retries the link while the Steam room is intact. If you leave the room, rejoin with its code from a fresh editor. The host can approve you again. Exiting the host shift closes the room. There is no host migration.
    
-The room panel uses English controls. In-flight event and station messages follow each player's settings. If a code fails, confirm both players are online, are Steam friends and have matching versions. Ignore old Role and SteamFriends config entries. For solo, use F7 and Play.
+The controls, lobby and radar use your game language. Other players can choose a different language. If a code fails, confirm both players are online, are Steam friends and have matching versions. Ignore old Role and SteamFriends config entries. For solo, choose **KLAX Solo** or use F7 and Play.
 
 ## Parallel Approach
 

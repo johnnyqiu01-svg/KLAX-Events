@@ -35,7 +35,7 @@ namespace KLAX {
  }
  public sealed partial class Room : MonoBehaviour {
     const string Map="8C88FE3329F198A916D555E2726760E4486CB37907A0D4E7079502E84987B2F8";
-    static string Version {get{return "1.6.2-beta.2/"+SteamApps.GetAppBuildId()+"/"+Map;}}
+    static string Version {get{return "1.6.2-beta.3/"+SteamApps.GetAppBuildId()+"/"+Map;}}
     static Room instance;
     internal static bool Visible {get{return instance && instance.open;}}
     internal static string Mode {get{return !instance||!instance.playing?"solo":instance.host?"host":"guest";}}
@@ -124,7 +124,7 @@ namespace KLAX {
         if(error||result.m_eResult!=EResult.k_EResultOK){status="Steam   /   "+result.m_eResult;return;}
         lobby=new CSteamID(result.m_ulSteamIDLobby);owner=SteamUser.GetSteamID();host=true;
         if(!MM.SetLobbyData(lobby,"klax",Version)||!MM.SetLobbyData(lobby,"controller",Id(owner))||!MM.SetLobbyData(lobby,"live","0")){
-            Leave();status="Steam lobby unavailable";return;
+            Leave();status="Lobby unavailable";return;
         }
         Sector.Logger.LogInfo("KLAX friends lobby created. Code round trip "+(Code.Read(Code.Print(lobby.m_SteamID))==lobby.m_SteamID));
     }
@@ -204,82 +204,112 @@ namespace KLAX {
             float now=Time.realtimeSinceStartup;
             if(pending!=0&&pending!=3&&now>deadline){Leave();status="Steam timeout";}
             if(lobby.IsValid()&&now>=refresh){refresh=now+.45f;Poll();}
-        }catch(Exception ex){Sector.Logger.LogWarning(ex);Leave();status="Room unavailable";}
+        }catch(Exception ex){Sector.Logger.LogWarning(ex);Leave();status="Lobby unavailable";}
     }
     GUIStyle heading,line,field,button;
+    string panelLanguage;
+    static int FitSize(Rect box,string text,GUIStyle style){
+        float width=style.CalcSize(new GUIContent(text)).x;
+        return width<=box.width-12?style.fontSize:Mathf.Max(8,Mathf.FloorToInt(style.fontSize*(box.width-12)/width));
+    }
+    static void Label(Rect box,string key,GUIStyle style,bool literal=false){
+        string value=literal?key:Ui.T(key);
+        int saved=style.fontSize;
+        style.fontSize=FitSize(box,value,style);
+        GUI.Label(box,value,style);style.fontSize=saved;
+    }
+    static bool Button(Rect box,string key,GUIStyle style){
+        string value=Ui.T(key);
+        if(key=="Close")value+="    F9";
+        var old=GUI.backgroundColor;
+        GUI.backgroundColor=box.Contains(Event.current.mousePosition)?new Color(.35f,.35f,.35f):new Color(.22f,.22f,.22f);
+        int saved=style.fontSize;
+        style.fontSize=FitSize(box,value,style);
+        bool pressed=GUI.Button(box,value,style);
+        style.fontSize=saved;GUI.backgroundColor=old;
+        return pressed;
+    }
+
     void DrawKeys(){
-        GUI.Label(new Rect(16,46,508,32),typed.Length==0?"Room code":typed,field);
+        Label(new Rect(16,46,508,32),typed.Length==0?"Room code":typed,field,typed.Length!=0);
         for(int i=0;i<Code.Letters.Length;i++){
             char c=Code.Letters[i];
-            if(GUI.Button(new Rect(18+(i%8)*64,84+(i/8)*46,56,41),c.ToString(),button)){
+            if(Button(new Rect(18+(i%8)*64,84+(i/8)*46,56,41),c.ToString(),button)){
                 if(typed.Length<13)typed+=c;
             }
         }
-        if(GUI.Button(new Rect(18,277,116,42),"Clear",button))typed="";
-        if(GUI.Button(new Rect(142,277,116,42),"Backspace",button)&&typed.Length>0)typed=typed.Substring(0,typed.Length-1);
-        if(GUI.Button(new Rect(266,277,116,42),"Done",button))keypad=false;
-        if(GUI.Button(new Rect(390,277,132,42),"Find code",button)){keypad=false;Find();}
+        if(Button(new Rect(18,277,116,42),"Clear",button))typed="";
+        if(Button(new Rect(142,277,116,42),"Backspace",button)&&typed.Length>0)typed=typed.Substring(0,typed.Length-1);
+        if(Button(new Rect(266,277,116,42),"Done",button))keypad=false;
+        if(Button(new Rect(390,277,132,42),"Find code",button)){keypad=false;Find();}
     }
     void OnGUI(){
         if(instance!=this || !open)return;
-        var old=GUI.matrix;var color=GUI.color;
+        var old=GUI.matrix;var color=GUI.color;var background=GUI.backgroundColor;
         int depth=GUI.depth;
         try{
             GUI.depth=-2000;
             float s=Mathf.Min(Screen.height/720f,Screen.width/880f);
             GUI.matrix=Matrix4x4.TRS(new Vector3(Screen.width*.5f-270*s,Screen.height*.5f-168*s,0),Quaternion.identity,Vector3.one*s);
-            if(heading==null){
-                heading=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,fontSize=21,fontStyle=FontStyle.Bold,richText=false};
+            string lang=Ui.Language;
+            if(heading==null || panelLanguage!=lang || heading.font!=Ui.Face){
+                panelLanguage=lang;
+                heading=new GUIStyle(GUI.skin.label){font=Ui.Face,alignment=TextAnchor.MiddleCenter,fontSize=21,fontStyle=FontStyle.Bold,richText=false};
                 line=new GUIStyle(heading){fontSize=15,fontStyle=FontStyle.Normal};
-                field=new GUIStyle(GUI.skin.textField){alignment=TextAnchor.MiddleCenter,fontSize=21};
-                button=new GUIStyle(GUI.skin.button){fontSize=15,richText=false};
+                field=new GUIStyle(GUI.skin.textField){font=Ui.Face,alignment=TextAnchor.MiddleCenter,fontSize=21};
+                button=new GUIStyle(line){fontStyle=FontStyle.Bold};
+                button.normal.textColor=Color.white;
+                button.normal.background=Texture2D.whiteTexture;
+                button.hover.background=button.active.background=Texture2D.whiteTexture;
+                button.hover.textColor=button.active.textColor=Color.white;
+                heading.wordWrap=line.wordWrap=button.wordWrap=false;
             }
             GUI.color=new Color(.044f,.065f,.085f,.99f);GUI.DrawTexture(new Rect(0,0,540,336),Texture2D.whiteTexture);
             GUI.color=new Color(.47f,.90f,1);GUI.DrawTexture(new Rect(0,0,540,3),Texture2D.whiteTexture);
-            GUI.Label(new Rect(0,9,540,35),"KLAX    /    SHARED RADAR",heading);
+            Label(new Rect(0,9,540,35),"KLAX    /    "+Ui.T("Shared radar"),heading,true);
             GUI.color=Color.white;
             if(keypad && !lobby.IsValid() && pending==0){DrawKeys();return;}
             if(!lobby.IsValid()){
-                GUI.Label(new Rect(10,51,520,36),"Steam friends   /   1 host + 3 guests",line);
+                Label(new Rect(10,51,520,36),"Steam friends   /   1 host + 3 guests",line);
                 if(!playing && (pending==0||pending==3)){
                     if(pending==0){
-                        if(GUI.Button(new Rect(40,96,460,40),"Create room",button))Create();
+                        if(Button(new Rect(40,96,460,40),"Create room",button))Create();
                         typed=GUI.TextField(new Rect(40,156,240,42),typed,19,field);
-                        if(GUI.Button(new Rect(288,156,76,42),"Keys",button)){
+                        if(Button(new Rect(288,156,76,42),"Keys",button)){
                             typed=Code.Clean(typed);GUI.FocusControl(null);keypad=true;
                         }
-                        if(GUI.Button(new Rect(372,156,128,42),"Find code",button))Find();
+                        if(Button(new Rect(372,156,128,42),"Find code",button))Find();
                     }else{
-                        if(GUI.Button(new Rect(40,136,220,42),"Back",button))Leave();
-                        if(GUI.Button(new Rect(280,136,220,42),"Join",button))Join();
+                        if(Button(new Rect(40,136,220,42),"Back",button))Leave();
+                        if(Button(new Rect(280,136,220,42),"Join",button))Join();
                     }
                 }
-                GUI.Label(new Rect(0,211,540,34),pending==0||pending==3?status:"Steam ...",line);
+                Label(new Rect(0,211,540,34),pending==0||pending==3?status:"Steam ...",line,pending==3);
             }else{
-                GUI.Label(new Rect(0,48,540,38),Code.Print(lobby.m_SteamID),heading);
-                if(GUI.Button(new Rect(432,50,84,32),"Copy",button))GUIUtility.systemCopyBuffer=Code.Print(lobby.m_SteamID);
+                Label(new Rect(0,48,540,38),Code.Print(lobby.m_SteamID),heading,true);
+                if(Button(new Rect(432,50,84,32),"Copy",button))GUIUtility.systemCopyBuffer=Code.Print(lobby.m_SteamID);
                 if(host){
                     int y=90;
                     foreach(var seat in seats){
-                        GUI.Label(new Rect(10,y,324,32),seat.name,line);
+                        Label(new Rect(10,y,324,32),seat.name,line,true);
                         if(seat.match&&!seat.ok){
-                            if(GUI.Button(new Rect(336,y,168,32),"Approve",button))
+                            if(Button(new Rect(336,y,168,32),"Approve",button))
                                 MM.SetLobbyData(lobby,"ok"+Id(seat.id),seat.ticket);
-                        }else GUI.Label(new Rect(336,y,168,32),seat.ready?"Ready":seat.ok?"Waiting":"Check version",line);
+                        }else Label(new Rect(336,y,168,32),seat.ready?"Ready":seat.ok?"Waiting":"Check version",line);
                         y+=36;
                     }
-                    if(seats.Count==0)GUI.Label(new Rect(0,119,540,32),"Share this code with your Steam friends",line);
-                    if(!playing && seats.All(x=>x.ready) && GUI.Button(new Rect(40,205,460,40),seats.Count==0?"Start now   /   Allow late joins":"Start shift",button))Launch();
+                    if(seats.Count==0)Label(new Rect(0,119,540,32),"Share this code with your Steam friends",line);
+                    if(!playing && seats.All(x=>x.ready) && Button(new Rect(40,205,460,40),seats.Count==0?"Start now   /   Allow late joins":"Start shift",button))Launch();
                 }else{
-                    GUI.Label(new Rect(10,102,520,34),Name(owner),line);
+                    Label(new Rect(10,102,520,34),Name(owner),line,true);
                     if(!playing && Approved()&&!ready){
-                        if(GUI.Button(new Rect(40,163,460,44),"Ready",button)){ready=true;MM.SetLobbyMemberData(lobby,"ready","1");}
-                    }else GUI.Label(new Rect(0,166,540,32),playing?"Shared radar":ready?"Ready   /   Waiting for host":"Waiting for approval",line);
+                        if(Button(new Rect(40,163,460,44),"Ready",button)){ready=true;MM.SetLobbyMemberData(lobby,"ready","1");}
+                    }else Label(new Rect(0,166,540,32),playing?"Shared radar":ready?"Ready   /   Waiting for host":"Waiting for approval",line);
                 }
-                if(!playing && GUI.Button(new Rect(40,279,160,36),"Leave",button))Leave();
-                GUI.Label(new Rect(0,245,540,30),status,line);
+                if(!playing && Button(new Rect(40,279,160,36),"Leave",button))Leave();
+                Label(new Rect(0,245,540,30),status,line);
             }
-            if(GUI.Button(new Rect(336,279,168,36),"Close    F9",button))Toggle();
+            if(Button(new Rect(336,279,168,36),"Close",button))Toggle();
         }finally{GUI.matrix=old;GUI.depth=depth;GUI.color=color;}
     }
  }

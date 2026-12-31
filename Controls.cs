@@ -1,7 +1,6 @@
 using System;
 using UnityEngine;
 using UnityEngine.UI;
-using TMPro;
 
 namespace KLAX {
  // Separate screen-space controls also work on guest seats, where the local
@@ -9,20 +8,19 @@ namespace KLAX {
  internal sealed class Controls : MonoBehaviour {
     internal RectTransform left,right;
     Image shield;
-    TMP_FontAsset font;
+    string language;
     static RectTransform Child(Transform parent,string name){
         var r=(RectTransform)new GameObject(name,typeof(RectTransform)).transform;
         r.SetParent(parent,false);
         r.anchorMin=r.anchorMax=r.pivot=Vector2.up;
         return r;
     }
-    internal static Controls Make(TMP_FontAsset font){
+    internal static Controls Make(){
         var go=new GameObject("KLAX controls",typeof(RectTransform),typeof(Canvas),typeof(GraphicRaycaster));
         var canvas=go.GetComponent<Canvas>();
         canvas.renderMode=RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder=2200;
         var c=go.AddComponent<Controls>();
-        c.font=font;
         var blocker=Child(c.transform,"Room input shield");
         blocker.anchorMin=Vector2.zero;blocker.anchorMax=Vector2.one;
         blocker.offsetMin=blocker.offsetMax=Vector2.zero;
@@ -45,13 +43,23 @@ namespace KLAX {
         b.onClick.AddListener(action);
         var r=Child(root,"Label");
         r.anchorMin=Vector2.zero;r.anchorMax=Vector2.one;
-        r.offsetMin=new Vector2(4,0);r.offsetMax=new Vector2(-4,0);
-        var t=r.gameObject.AddComponent<TextMeshProUGUI>();
-        if(font)t.font=font;
-        t.text=text;t.alignment=TextAlignmentOptions.Center;t.fontStyle=FontStyles.Bold;
-        t.color=Color.white;t.raycastTarget=false;t.enableWordWrapping=false;
-        t.enableAutoSizing=true;t.fontSizeMin=8;
+        r.offsetMin=new Vector2(2,0);r.offsetMax=new Vector2(-2,0);
+        var t=r.gameObject.AddComponent<Text>();
+        t.alignment=TextAnchor.MiddleCenter;t.fontStyle=FontStyle.Bold;
+        t.color=Color.white;t.raycastTarget=false;t.supportRichText=false;
+        t.resizeTextForBestFit=true;t.resizeTextMinSize=8;
+        t.horizontalOverflow=HorizontalWrapMode.Wrap;
         return root;
+    }
+    internal void Refresh(){
+        var code=Ui.Language;
+        if(code==language)return;
+        language=code;
+        Translate(left);Translate(right);
+    }
+    static void Translate(RectTransform root){
+        var t=root.GetComponentInChildren<Text>(true);
+        t.font=Ui.Face;t.text=Ui.T(root.name);
     }
     internal void Modal(bool visible){
         if(shield.gameObject.activeSelf!=visible)shield.gameObject.SetActive(visible);
@@ -62,7 +70,8 @@ namespace KLAX {
         var dimensions=new Vector2(Mathf.Round(w),Mathf.Round(h));
         if(r.sizeDelta!=dimensions){
             r.sizeDelta=dimensions;
-            r.GetComponentInChildren<TMP_Text>().fontSizeMax=Mathf.Round(size);
+            var t=r.GetComponentInChildren<Text>(true);
+            t.resizeTextMaxSize=t.fontSize=Mathf.Max(9,Mathf.RoundToInt(size));
         }
         r.anchoredPosition=new Vector2(Mathf.Round(x),-Mathf.Round(y));
     }
@@ -83,11 +92,11 @@ namespace KLAX {
         var input=editor.MapName;
         if(!input || !input.textComponent)return;
         if(!bar){
-            bar=Controls.Make(input.textComponent.font);
+            bar=Controls.Make();
             bar.left=bar.Add("KLAX Solo",delegate{Solo(true);});
             bar.right=bar.Add("KLAX Multiplayer",Toggle);
         }
-        bar.Modal(open);
+        bar.Refresh();bar.Modal(open);
         // Never load over an edit. Check again at the moment of activation.
         if(Time.realtimeSinceStartup>=nextBlankCheck){
             empty=Blank();nextBlankCheck=Time.realtimeSinceStartup+.25f;
@@ -104,11 +113,12 @@ namespace KLAX {
         float x=hi.x+gap,y=Screen.height-(hi.y+lo.y+h)*.5f;
         // Narrow displays may have no unused space before Play. Use the
         // strip above the editor's green boundary only on a blank canvas.
-        if(y<0 || x+w>Screen.width-180*(hi.x-lo.x)/500f || hi.x<=lo.x){
-            x=10*scale;y=Screen.height-lo.y+16*scale;
+        if(scale<.74f || y<0 || x+w>Screen.width-180*(hi.x-lo.x)/500f || hi.x<=lo.x){
+            x=10*scale;y=Screen.height-lo.y+16*scale;w=Mathf.Min(Screen.width-2*x,Mathf.Max(205,270*scale));
         }
-        Controls.Place(bar.left,show&&!lobby.IsValid()&&pending==0,x,y,74*scale,h,12*scale);
-        Controls.Place(bar.right,show,x+74*scale+gap,y,w-74*scale-gap,h,12*scale);
+        float first=w*.36f;
+        Controls.Place(bar.left,show&&!lobby.IsValid()&&pending==0,x,y,first,h,12*scale);
+        Controls.Place(bar.right,show,x+first+gap,y,w-first-gap,h,12*scale);
     }
  }
 
@@ -119,8 +129,7 @@ namespace KLAX {
         if(!active){if(controls)controls.gameObject.SetActive(false);return;}
         bool shared=mode=="host"||guest;
         if(!controls){
-            var label=level.GuiRT?level.GuiRT.GetComponentInChildren<TMP_Text>(true):null;
-            controls=Controls.Make(label?label.font:null);
+            controls=Controls.Make();
             controls.left=controls.Add("Full View",Expand);
             controls.right=controls.Add("Multiplayer",Room.Toggle);
         }
@@ -128,11 +137,11 @@ namespace KLAX {
             !(UpgradeManager.Instance && UpgradeManager.Instance.HasShowingUpgradePanel) && !wasChoosing;
         bool show=available && !Room.Visible;
         controls.gameObject.SetActive(available);
-        controls.Modal(Room.Visible);
+        controls.Refresh();controls.Modal(Room.Visible);
         float s=Mathf.Clamp(Mathf.Min(Screen.width/1280f,Screen.height/720f),.85f,3f);
         float y=Screen.height-68*s;
-        Controls.Place(controls.left,show&&!guest&&!fullView,10*s,y,82*s,29*s,13*s);
-        Controls.Place(controls.right,show&&shared,10*s,y-34*s,99*s,29*s,13*s);
+        Controls.Place(controls.left,show&&!guest&&!fullView,10*s,y,116*s,29*s,13*s);
+        Controls.Place(controls.right,show&&shared,10*s,y-34*s,116*s,29*s,13*s);
     }
  }
 }
