@@ -127,11 +127,12 @@ namespace KLAX {
     }
     // Original top-down radar marks, generated once per scene. Nose points up.
     static Texture2D Mark(int kind){
-        const int n=128;
-        var tex=new Texture2D(n,n,TextureFormat.RGBA32,false);
+        int n=kind==2?512:256;
+        var tex=new Texture2D(n,n,TextureFormat.RGBA32,true);
+        tex.filterMode=FilterMode.Trilinear;tex.wrapMode=TextureWrapMode.Clamp;
         var colors=new Color32[n*n];
         for(int i=0;i<n*n;i++){
-            float x=(i%n-63.5f)/64f,y=(i/n-63.5f)/64f;
+            float x=(i%n+.5f)*2/n-1,y=(i/n+.5f)*2/n-1;
             float a=Mathf.Abs(x),r=Mathf.Sqrt(x*x+y*y);
             if(kind==2){
                 bool dash=r>.938f && r<1 && Mathf.Cos(Mathf.Atan2(y,x)*26)>-.48f;
@@ -152,12 +153,13 @@ namespace KLAX {
                     || (a<.68f && y<.46f-1.05f*a && y>-.36f-.07f*a)
                     || (a<.39f && y<-.39f-.78f*a && y>-.82f);
             }
-            if(shape)colors[i]=new Color32(255,255,255,255);
+            colors[i]=new Color32(255,255,255,shape?(byte)255:(byte)0);
         }
-        tex.SetPixels32(colors);tex.Apply(false,true);return tex;
+        tex.SetPixels32(colors);tex.Apply(true,true);return tex;
     }
     void OnDestroy(){
         if(uiFont)Destroy(uiFont);
+        foreach(var symbol in symbols)if(symbol)Destroy(symbol);
         if(jumbo)Destroy(jumbo);
         if(falcon)Destroy(falcon);
         if(ring)Destroy(ring);
@@ -169,7 +171,7 @@ namespace KLAX {
         if(size<=0)return;
         if(!ring)ring=Mark(2);
         var p=ScreenPoint(pos);
-        float r=size*Screen.height/(2*cam.orthographicSize);
+        float r=size*PixelsPerUnit;
         GUI.color=color;
         GUI.DrawTexture(new Rect(p.x-r,p.y-r,2*r,2*r),ring);
     }

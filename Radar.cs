@@ -10,11 +10,7 @@ namespace KLAX {
     bool altitudeChecked;
     Type altitudeType;
     System.Reflection.FieldInfo altitude,goalAltitude,altitudeDisabled;
-    void CheckExitAltitude(float dt){
-        if(!exitAlerts || (nextExitCheck-=dt)>0)return;
-        nextExitCheck=.45f;
-        lowExit=null;
-        try{
+    void BindLevels(){
             if(!altitudeChecked){
                 altitudeChecked=true;
                 foreach(var a in AppDomain.CurrentDomain.GetAssemblies()){
@@ -25,9 +21,17 @@ namespace KLAX {
                     goalAltitude=type.GetField("targetAltitude_",Any);
                     altitudeDisabled=type.GetField("altitudeDisabled_",Any);
                     if(altitude!=null && goalAltitude!=null && altitudeDisabled!=null)altitudeType=type;
+                    BindCommands(a);
                     break;
                 }
             }
+    }
+    void CheckExitAltitude(float dt){
+        if(!exitAlerts || (nextExitCheck-=dt)>0)return;
+        nextExitCheck=.45f;
+        lowExit=null;
+        try{
+            BindLevels();
             if(altitudeType==null||!WaypointManager.Instance)return;
             float nearest=4.5f;
             foreach(var plane in AircraftManager.GetAircraft()){
@@ -48,8 +52,13 @@ namespace KLAX {
         }
     }
     void DrawExit(float s,Notice n){
-        if(guest||string.IsNullOrEmpty(lowExit)||!Running)return;
-        string text=lowExit+"   /   "+Local(Words.ExitHint(language));
+        string call=lowExit;
+        if(guest){
+            if(!exitAlerts||remote.Paused||remote.Low==0)return;
+            call=remote.Planes[remote.Low-1].Call;
+        }else if(!Running)return;
+        if(string.IsNullOrEmpty(call))return;
+        string text=call+"   /   "+Local(Words.ExitHint(language));
         float width=Mathf.Min(Screen.width*.75f,caption.CalcSize(new GUIContent(text)).x+30*s);
         float left=(Screen.width-width)*.5f,top=(n.Kind==-2?12:75)*s;
         var box=new Rect(left,top,width,27*s);
@@ -89,7 +98,7 @@ namespace KLAX {
         GUI.Label(rect,text,style);style.fontSize=size;
     }
     void DrawBanner(float s,Notice n){
-        string name=Local(Words.Heading(words,n)),hint=Local(Words.Hint(words,n,guest));
+        string name=Local(Words.Heading(words,n)),hint=guest&&n.Kind<0?Ui.T("Select a flight"):Local(Words.Hint(words,n,guest));
         float width=Mathf.Min(Screen.width*.88f,Mathf.Max(436*s,Mathf.Max(title.CalcSize(new GUIContent(name)).x,
             caption.CalcSize(new GUIContent(hint)).x)+32*s));
         float x=(Screen.width-width)*.5f;
@@ -98,68 +107,96 @@ namespace KLAX {
         Fit(new Rect(x+6*s,15*s,width-12*s,25*s),name,title);
         Fit(new Rect(x+6*s,40*s,width-12*s,25*s),hint,caption);
     }
-    void DrawStation(float s){
-        string status=networkError?words[25]:guest?(!guestReady||!Connected?(remote==null?words[24]:words[22]):
-            remote.Paused?words[21]:words[23]):(link==null?0:link.Count).ToString()+"  F9";
-        string line=Local((guest?words[20]:words[19])+"   /   "+status);
-        float width=Mathf.Min(Screen.width*.88f,caption.CalcSize(new GUIContent(line)).x+36*s);
-        float x=(Screen.width-width)/2;
-        Fill(new Rect(x,Screen.height-36*s,width,30*s),PanelColor);
-        Fit(new Rect(x,Screen.height-35*s,width,28*s),line,caption);
-        if(!guest||!Connected)return;
-        var e=Event.current;
-        bool click=e.type==EventType.MouseDown && e.button==0 && !remote.Paused && !(controls && controls.Contains(e.mousePosition));
-        if(e.type==EventType.MouseDown && e.button==1)selectedPlane=0;
-        float nearest=19*s;
-        int pick=0;
-        Vector2 from=Vector2.zero;
-        if(!falcon)falcon=Mark(1);
-        foreach(var t in remote.Planes){
-            var p=ScreenPoint(new Vector2(t.X,t.Y));
-            var color=t.Id==selectedPlane?Color.yellow:t.State==1?Cyan:t.State==2?new Color(.6f,1,.55f):Color.white;
-            float d=Vector2.Distance(e.mousePosition,p);
-            if(t.Id==selectedPlane)from=p;
-            if(t.State==1 && d<nearest){nearest=d;pick=t.Id;}
-            var old=GUI.matrix;
-            GUIUtility.RotateAroundPivot(t.Angle,p);
-            GUI.color=color;
-            GUI.DrawTexture(new Rect(p.x-11*s,p.y-11*s,22*s,22*s),falcon);GUI.matrix=old;
-            Fit(new Rect(p.x-45*s,p.y+10*s,90*s,20*s),t.Call,caption);GUI.color=Color.white;
-        }
-        float unit=Mathf.Min(138*s,Screen.width*.22f);
-        for(int i=0;i<4;i++){
-            var rect=new Rect(Screen.width*.5f+(i-2)*unit+2*s,Screen.height-74*s,unit-4*s,30*s);
-            int mask=(remote.Closed>>(2*i))&3;
-            string[] ends=StripNames[i].Split('/');
-            Fill(rect,mask==3?new Color(.48f,.17f,.13f):PanelColor);
-            GUI.color=selectedPlane==0?Color.white:Cyan;
-            Fit(rect,((mask&1)!=0?"×":"")+ends[0].Trim()+" / "+((mask&2)!=0?"×":"")+ends[1].Trim(),caption);
-            GUI.color=Color.white;
-            if(click && rect.Contains(e.mousePosition)){
-                if(mask!=3)Issue(1,i);
-                e.Use();return;
-            }
-        }
-        Vector2 diff=e.mousePosition-from;
-        int hdg=(Mathf.RoundToInt(Mathf.Atan2(diff.x,-diff.y)*Mathf.Rad2Deg/5)*5+360)%360;
-        if(selectedPlane!=0 && diff.magnitude>12*s && !remote.Paused){
-            var old=GUI.matrix;GUIUtility.RotateAroundPivot(hdg,from);
-            Fill(new Rect(from.x-s,from.y-diff.magnitude,2*s,diff.magnitude),new Color(1,.89f,.4f,.55f));GUI.matrix=old;
-            GUI.color=Color.yellow;GUI.Label(new Rect(e.mousePosition.x+8*s,e.mousePosition.y,54*s,24*s),hdg.ToString("000")+"°",caption);GUI.color=Color.white;
-        }
-        if(click){
-            if(pick!=0)selectedPlane=pick;
-            else if(diff.magnitude>12*s && e.mousePosition.y<Screen.height-76*s)Issue(0,hdg);
-            e.Use();
+    bool showCalls=true;
+    readonly System.Collections.Generic.List<Rect> tags=new System.Collections.Generic.List<Rect>();
+    void HostLabels(float s){
+        if(!showCalls||!Running||Event.current.type!=EventType.Repaint)return;
+        tags.Clear();
+        foreach(var a in AircraftManager.GetAircraft()){
+            if(!a||a.state==Aircraft.State.TouchedDown||a.state==Aircraft.State.Crashed||string.IsNullOrEmpty(a.callsign))continue;
+            var p=ScreenPoint(a.transform.position);
+            if(p.x<0||p.y<0||p.x>Screen.width||p.y>Screen.height)continue;
+            Tag(p,s,a.callsign,a.direction==Aircraft.Direction.Outbound?Gold:Cyan);
         }
     }
+    void Tag(Vector2 p,float s,string call,Color ink){
+            float width=Mathf.Clamp(caption.CalcSize(new GUIContent(call)).x+6*s,36*s,104*s);
+            var box=new Rect(Mathf.Clamp(p.x+16*s,0,Screen.width-width),p.y-31*s,width,18*s);
+            if(box.x<p.x+8*s)box.x=p.x-16*s-width;
+            for(int i=0;i<4;i++){
+                box.y=Mathf.Clamp(p.y+(i%2==0?-31:13)*s,0,Screen.height-box.height);
+                if(i==2)box.x=Mathf.Clamp(p.x-16*s-width,0,Screen.width-width);
+                bool overlap=(guest?remote!=null&&remote.Alert.Kind>=0:clock!=null&&(clock.Active||intro>0))&&box.y<73*s&&
+                    box.xMax>Screen.width*.21f&&box.xMin<Screen.width*.79f;
+                if(guest&&(box.Overlaps(railBox)||box.Overlaps(tapBox)||box.xMax>Screen.width-162*s&&box.y<80*s))overlap=true;
+                foreach(var rect in tags)if(rect.Overlaps(box)){overlap=true;break;}
+                if(!overlap)break;
+            }
+            tags.Add(box);
+            Fill(box,new Color(.04f,.06f,.08f,.72f));
+            GUI.color=ink;
+            Fit(box,call,caption);GUI.color=Color.white;
+    }
+    static readonly Color Gold=new Color(1,.77f,.34f);
+    static readonly string[] results={"Accepted","Busy","Declined","Expired","Paused","No reply"};
+    string OrderStatus(){
+        if(buffered.Count>0&&awaiting==0)return Ui.T("Waiting");
+        if(Time.realtimeSinceStartup<feedbackUntil)return feedbackCall+"   /   "+Ui.T(awaiting!=0?"Waiting":results[feedback]);
+        if(selectedPlane==0)return Ui.T("Select a flight");
+        var plane=Array.Find(remote.Planes,t=>t.Id==selectedPlane);
+        return plane.Call+(plane.State==5?"   /   "+Ui.T("After takeoff"):plane.State==4?"   /   "+Ui.T("Takeoff"):plane.State==2?"   /   "+Ui.T("Landing"):"");
+    }
+    bool OrderButton(Rect box,string label,bool enable,bool click,int order,int value){
+        bool over=box.Contains(Event.current.mousePosition);
+        enable=enable&&!remote.Paused&&awaiting==0&&remote.Seq>lastRequest;
+        Fill(box,enable&&over?new Color(.34f,.34f,.34f):new Color(.20f,.20f,.20f,.96f));
+        GUI.color=enable?Color.white:Color.gray;
+        Fit(box,label,caption);GUI.color=Color.white;
+        if(!click||!over)return false;
+        if(enable)Issue(order,value);
+        Event.current.Use();return true;
+    }
+    bool StepButtons(float x,float y,float u,float s,string name,int current,int goal,int limit,int order,bool click){
+        if(current==0)return false;
+        float gap=3*s,h=31*s,button=u*.48f;
+        var center=new Rect(x+button+gap,y,2*(u-button-gap),h);
+        Fill(center,PanelColor);
+        Fit(center,name+" "+current+(goal>0&&goal!=current?" > "+goal:""),caption);
+        return OrderButton(new Rect(x+gap,y,button-gap,h),"-",goal>1,click,order,goal-1)||
+               OrderButton(new Rect(x+2*u-button,y,button-gap,h),"+",goal>0&&goal<limit,click,order,goal+1);
+    }
+    void DrawStation(float s){
+        string status=networkError?words[25]:guest?(!guestReady||!Connected?(remote==null?words[24]:words[22]):
+            remote.Paused?words[21]:""):(link==null?0:link.Count).ToString()+"  F9";
+        string line=Local((guest?words[20]:words[19])+"   /   "+status);
+        bool notice=guest&&status=="";
+        if(notice){
+            if(awaiting==0&&buffered.Count==0&&Time.realtimeSinceStartup>=feedbackUntil){
+                DrawDeck(s);return;
+            }
+            line=OrderStatus();
+        }
+        float width=Mathf.Min(Screen.width*.88f,caption.CalcSize(new GUIContent(line)).x+36*s);
+        float x=(Screen.width-width)/2;
+        if(guest&&Connected){
+            width=Mathf.Min(width,Screen.width*.32f);
+            x=Screen.width-width-8*s;
+        }
+        Fill(new Rect(x,Screen.height-36*s,width,30*s),PanelColor);
+        if(notice)Fill(new Rect(x,Screen.height-36*s,3*s,30*s),awaiting!=0||buffered.Count>0?Gold:feedback==0?Mint:ClosedInk);
+        Fit(new Rect(x,Screen.height-35*s,width,28*s),line,caption);
+        if(!guest){if(mode=="host")HostLabels(s);return;}
+        if(Connected)DrawDeck(s);
+    }
+    static float ScopeScale {get{return Mathf.Clamp(Mathf.Min(Screen.height/900f,Screen.width/1440f),.8f,4f);}}
     void OnGUI(){
         if(!level||failed||!cam||level.ShowingPauseMenu||level.ShowingOptions||(!guest && clock==null))return;
-        float s=Mathf.Clamp(Screen.height/900f,.8f,2);
+        float s=ScopeScale;
         var prev=GUI.color;
         try{
             Fonts(s);
-            if(Room.Visible)return;
+            if(guest||mode=="host")ClearMargins();
+            if(Room.Visible){dragId=0;return;}
             if(guest||mode=="host"||networkError)DrawStation(s);
             if(guest&&!Connected)return;
             var n=guest?remote.Alert:LocalNotice();
@@ -168,7 +205,7 @@ namespace KLAX {
                 var score=new Rect(8*s,Screen.height-40*s,82*s,26*s);
                 Fill(score,PanelColor);Fit(score,"KLAX +"+n.Points,caption);
             }
-            if(n.Kind==-2)return;
+            if(n.Kind==-2||guest&&n.Kind<0)return;
             DrawBanner(s,n);
             if(n.Kind==2 && n.Stage>0)DrawFormation(s);
             if(n.Kind>=6)DrawSpecial(s,n);

@@ -6,7 +6,7 @@ using BepInEx;
 using UnityEngine;
 
 namespace KLAX {
- [BepInPlugin("local.klax.events","KLAX Events","1.6.2.3")]
+ [BepInPlugin("local.klax.events","KLAX Events","1.6.2.4")]
  public sealed class Plugin : BaseUnityPlugin {
     void Awake(){
         Sector.Logger=Logger;
@@ -47,6 +47,7 @@ namespace KLAX {
     int generated;
     bool failed,fullView;
     Func<bool> choosingPair;
+    Func<int> upgraded;
     bool wasChoosing;
     string detail;
     static readonly Vector2[] location={
@@ -62,7 +63,7 @@ namespace KLAX {
         StopStation();points=0;
         Restore();
         level=null; strips=null; clock=null; cam=null; failed=fullView=false;
-        choosingPair=null;wasChoosing=false;
+        choosingPair=null;upgraded=null;wasChoosing=false;
     }
     // Match all four centers and the expanded background. Never run on stock airports.
     void Attach(){
@@ -114,6 +115,21 @@ namespace KLAX {
         Logger.LogInfo("Parallel pairs "+manager.GetProperty("PairCount",Any).GetValue(service,null));
         var getter=manager.GetProperty("IsSelecting",Any).GetGetMethod(true);
         choosingPair=(Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>),getter.IsStatic?null:service,getter);
+        // Observe the two installed runway pairs. No guest-side upgrade is applied.
+        var type=asm.GetType("MiniAirwaysBaseMod.RunwayParallelUpgradeable");
+        if(type==null)return;
+        var runway=type.GetProperty("RunwayA",Any);
+        var state=type.GetProperty("UpgradeState",Any);
+        if(runway==null||state==null)return;
+        var installed=FindObjectsOfType(type);
+        upgraded=delegate{
+            int mask=0;
+            foreach(var pair in installed)if(pair&&state.GetValue(pair,null).ToString()=="Upgraded"){
+                int i=Array.IndexOf(strips,runway.GetValue(pair,null) as Runway);
+                if(i>=0&&i<4)mask|=1<<(i/2);
+            }
+            return mask;
+        };
     }
     void CheckPairClock(){
         if(choosingPair==null)return;
@@ -146,8 +162,9 @@ namespace KLAX {
             ClampView();
             if(guest||mode=="host")StationUpdate();
             if(guest)return;
-            if(level.ShowingPauseMenu || Time.deltaTime<=0 || !AircraftManager.Instance)return;
-            if(Input.GetKeyDown(KeyCode.F8)) Expand();
+            if(level.ShowingPauseMenu || level.ShowingOptions)return;
+            if(!Room.Visible && Input.GetKeyDown(KeyCode.F8)) Expand();
+            if(Time.deltaTime<=0 || !AircraftManager.Instance)return;
             if(level.state!=Level03Manager.State.S8NormalGameplay)return;
             // Track the MOD branch clock, including its 3x and 5x settings.
             float seconds=Time.deltaTime/Mathf.Max(.01f,Constants.NormalSpeedTimeScale);

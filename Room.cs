@@ -35,7 +35,35 @@ namespace KLAX {
  }
  public sealed partial class Room : MonoBehaviour {
     const string Map="8C88FE3329F198A916D555E2726760E4486CB37907A0D4E7079502E84987B2F8";
-    static string Version {get{return "1.6.2-beta.3/"+SteamApps.GetAppBuildId()+"/"+Map;}}
+    const string Release="1.6.2-beta.4";
+    const string Protocol=Release+"-r11";
+    static int Build {get{return SteamApps.GetAppBuildId();}}
+    static string Version {get{return Protocol+"/"+Build+"/"+Map;}}
+    // The host runs the simulation. Game build IDs are advisory, while the
+    // KLAX release (including its wire format) and CM1 must agree exactly.
+    sealed class Compatibility {
+        internal string plugin,hash;
+        internal int build;
+        internal bool Match {get{return plugin==Protocol && hash==Map && build>0 && Build>0;}}
+        internal bool Mixed {get{return Match && build!=Build;}}
+        internal static Compatibility Read(string raw){
+            if(String.IsNullOrEmpty(raw)||raw.Length>116)return null;
+            string[] parts=raw.Split('/');
+            int id;
+            if(parts.Length!=3 || parts[0].Length<1 || parts[0].Length>32 ||
+               parts[0].Any(c=>"0123456789abcdefghijklmnopqrstuvwxyz.-".IndexOf(c)<0) ||
+               !Int32.TryParse(parts[1],System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out id) ||
+               id<=0 || parts[2].Length!=64 || !parts[2].All(Uri.IsHexDigit))return null;
+            return new Compatibility{plugin=parts[0],build=id,hash=parts[2].ToUpperInvariant()};
+        }
+    }
+    static bool Compatible(string raw){
+        var info=Compatibility.Read(raw);return info!=null&&info.Match;
+    }
+    Compatibility comparison;
+    string localHash;
+    bool missingInfo;
+    void ResetDetails(){comparison=null;missingInfo=false;localHash=null;}
     static Room instance;
     internal static bool Visible {get{return instance && instance.open;}}
     internal static string Mode {get{return !instance||!instance.playing?"solo":instance.host?"host":"guest";}}
@@ -50,7 +78,7 @@ namespace KLAX {
     CallResult<LobbyCreated_t> created;
     CallResult<LobbyEnter_t> joined;
     Callback<LobbyDataUpdate_t> data;
-    class Seat {internal CSteamID id;internal string ticket,name;internal bool ok,ready,match;}
+    class Seat {internal CSteamID id;internal string ticket,name;internal Compatibility info;internal bool ok,ready,match;}
     readonly List<Seat> seats=new List<Seat>();
     static bool Friend(CSteamID id){return SteamFriends.GetFriendRelationship(id)==EFriendRelationship.k_EFriendRelationshipFriend;}
     static string Id(CSteamID id){return id.m_SteamID.ToString();}
@@ -58,11 +86,12 @@ namespace KLAX {
         string name=SteamFriends.GetFriendPersonaName(id).Replace("<","").Replace(">","").Replace("\n"," ").Replace("\r"," ");
         return name.Substring(0,Math.Min(24,name.Length));
     }
-    static bool FileOK(){
+    static bool FileOK(){return MapHash()==Map;}
+    static string MapHash(){
         try{
             using(var h=System.Security.Cryptography.SHA256.Create())
-                return BitConverter.ToString(h.ComputeHash(File.ReadAllBytes(FileName))).Replace("-","")==Map;
-        }catch(Exception){return false;}
+                return BitConverter.ToString(h.ComputeHash(File.ReadAllBytes(FileName))).Replace("-","");
+        }catch(Exception){return null;}
     }
     internal static void OnScene(string name){
         if(name=="CreatorPlayer" && instance && instance.starting){instance.starting=false;return;}
@@ -86,7 +115,7 @@ namespace KLAX {
             if(host){MM.SetLobbyJoinable(lobby,false);MM.SetLobbyData(lobby,"live","end");}
             MM.LeaveLobby(lobby);
         }
-        lobby=lookup=owner=CSteamID.Nil;roster="";pending=0;seats.Clear();ready=false;status="";
+        ResetDetails();lobby=lookup=owner=CSteamID.Nil;roster="";pending=0;seats.Clear();ready=false;status="";
     }
     bool Blank(){return editor && String.IsNullOrEmpty(editor.MapName.text)&&!FindObjectOfType<Creator.BaseCreator>();}
     bool CanSolo(){return !open&&!starting&&!playing&&pending==0&&!lobby.IsValid()&&Blank();}
@@ -108,9 +137,12 @@ namespace KLAX {
         }
     }
     bool Check(){
+        ResetDetails();
         if(!Blank()){status="Open a blank Level Editor first.";return false;}
-        if(!FileOK()){status="KLAX.cm1   /   Install the matching map beside the EXE.";return false;}
+        localHash=MapHash();
+        if(localHash!=Map){status="KLAX.cm1   /   Install the matching map beside the EXE.";return false;}
         if(!SteamManager.Initialized || !SteamUser.BLoggedOn()){status="Steam offline";return false;}
+        if(Build<=0){status="Build unavailable";return false;}
         return true;
     }
     void Create(){
@@ -143,11 +175,13 @@ namespace KLAX {
         if(result.m_bSuccess==0||!ulong.TryParse(MM.GetLobbyData(lookup,"controller"),out id)){status="Lobby unavailable";return;}
         owner=new CSteamID(id);
         if(!Friend(owner)){status="Steam friends only";return;}
-        if(MM.GetLobbyData(lookup,"klax")!=Version){status="Check game, map and plugin versions";return;}
+        comparison=Compatibility.Read(MM.GetLobbyData(lookup,"klax"));
+        if(comparison==null){missingInfo=true;status="Room version unavailable";return;}
+        if(!comparison.Match){status="Check version";return;}
         pending=3;status=Name(owner);
     }
     void Join(){
-        pending=4;deadline=Time.realtimeSinceStartup+20;
+        ResetDetails();pending=4;deadline=Time.realtimeSinceStartup+20;
         joined=CallResult<LobbyEnter_t>.Create(Joined);joined.Set(MM.JoinLobby(lookup));
     }
     void Joined(LobbyEnter_t result,bool error){
@@ -162,7 +196,7 @@ namespace KLAX {
     }
     bool Valid(){
         return MM.GetLobbyOwner(lobby)==owner && (host||Friend(owner)) &&
-            MM.GetLobbyData(lobby,"controller")==Id(owner) && MM.GetLobbyData(lobby,"klax")==Version &&
+            MM.GetLobbyData(lobby,"controller")==Id(owner) && Compatible(MM.GetLobbyData(lobby,"klax")) &&
             MM.GetLobbyData(lobby,"live")!="end";
     }
     bool Approved(){return MM.GetLobbyData(lobby,"ok"+Id(SteamUser.GetSteamID()))==ticket;}
@@ -179,7 +213,8 @@ namespace KLAX {
         for(int i=0;i<MM.GetNumLobbyMembers(lobby);i++){
             var id=MM.GetLobbyMemberByIndex(lobby,i);if(id==owner)continue;
             var s=new Seat{id=id,name=Name(id),ticket=MM.GetLobbyMemberData(lobby,id,"ticket")};
-            s.match=Friend(id)&&MM.GetLobbyMemberData(lobby,id,"klax")==Version&&s.ticket.Length==32;
+            s.info=Compatibility.Read(MM.GetLobbyMemberData(lobby,id,"klax"));
+            s.match=Friend(id)&&s.info!=null&&s.info.Match&&s.ticket.Length==32;
             s.ok=s.match&&MM.GetLobbyData(lobby,"ok"+Id(id))==s.ticket;
             s.ready=s.ok&&MM.GetLobbyMemberData(lobby,id,"ready")=="1";
             seats.Add(s);
@@ -207,6 +242,35 @@ namespace KLAX {
         }catch(Exception ex){Sector.Logger.LogWarning(ex);Leave();status="Lobby unavailable";}
     }
     GUIStyle heading,line,field,button;
+    static string ShortHash(string hash,string other){
+        if(String.IsNullOrEmpty(hash))return "-";
+        int index=0;
+        if(other!=null && hash!=other)
+            while(index<hash.Length-8 && hash[index]==other[index])index++;
+        return (index==0?"":"...")+hash.Substring(index,8);
+    }
+    void Details(){
+        if(comparison==null){
+            if(localHash!=null && localHash!=Map)
+                Label(new Rect(6,242,528,28),"KLAX.cm1    "+ShortHash(localHash,Map)+"  /  "+ShortHash(Map,localHash),line,true);
+            else if(!missingInfo)Label(new Rect(6,245,528,24),"KLAX "+Release+"    /    Steam "+Build,line,true);
+            return;
+        }
+        var c=comparison;
+        string[] rows={Ui.T("Plugin"),Ui.T("Map"),"Steam"};
+        string[] mine={Protocol,ShortHash(Map,c.hash),Build.ToString()};
+        string[] theirs={c.plugin,ShortHash(c.hash,Map),c.build.ToString()};
+        Label(new Rect(100,200,200,19),Ui.T("You"),line,true);
+        Label(new Rect(302,200,228,19),Ui.T("Host"),line,true);
+        for(int i=0;i<3;i++){
+            float y=218+19*i;
+            GUI.color=mine[i]==theirs[i]?Color.white:i==2?new Color(1,.79f,.38f):new Color(1,.47f,.44f);
+            Label(new Rect(8,y,94,22),rows[i],line,true);
+            Label(new Rect(100,y,200,22),mine[i],line,true);
+            Label(new Rect(302,y,228,22),theirs[i],line,true);
+        }
+        GUI.color=Color.white;
+    }
     string panelLanguage;
     static int FitSize(Rect box,string text,GUIStyle style){
         float width=style.CalcSize(new GUIContent(text)).x;
@@ -270,7 +334,10 @@ namespace KLAX {
             GUI.color=Color.white;
             if(keypad && !lobby.IsValid() && pending==0){DrawKeys();return;}
             if(!lobby.IsValid()){
-                Label(new Rect(10,51,520,36),"Steam friends   /   1 host + 3 guests",line);
+                if(comparison!=null){
+                    Label(new Rect(10,51,520,34),pending==3?status:"Check version",line,pending==3);
+                    if(comparison.Mixed)Label(new Rect(10,84,520,32),"Different builds allowed",line);
+                }else Label(new Rect(10,51,520,36),"Steam friends   /   1 host + 3 guests",line);
                 if(!playing && (pending==0||pending==3)){
                     if(pending==0){
                         if(Button(new Rect(40,96,460,40),"Create room",button))Create();
@@ -284,14 +351,15 @@ namespace KLAX {
                         if(Button(new Rect(280,136,220,42),"Join",button))Join();
                     }
                 }
-                Label(new Rect(0,211,540,34),pending==0||pending==3?status:"Steam ...",line,pending==3);
+                if(comparison==null)Label(new Rect(0,211,540,34),pending==0?status:"Steam ...",line);
+                if(pending==0||pending==3)Details();
             }else{
                 Label(new Rect(0,48,540,38),Code.Print(lobby.m_SteamID),heading,true);
                 if(Button(new Rect(432,50,84,32),"Copy",button))GUIUtility.systemCopyBuffer=Code.Print(lobby.m_SteamID);
                 if(host){
                     int y=90;
                     foreach(var seat in seats){
-                        Label(new Rect(10,y,324,32),seat.name,line,true);
+                        Label(new Rect(10,y,324,32),seat.name+(seat.info!=null&&seat.info.build!=Build?"  /  "+seat.info.build:""),line,true);
                         if(seat.match&&!seat.ok){
                             if(Button(new Rect(336,y,168,32),"Approve",button))
                                 MM.SetLobbyData(lobby,"ok"+Id(seat.id),seat.ticket);
@@ -307,7 +375,8 @@ namespace KLAX {
                     }else Label(new Rect(0,166,540,32),playing?"Shared radar":ready?"Ready   /   Waiting for host":"Waiting for approval",line);
                 }
                 if(!playing && Button(new Rect(40,279,160,36),"Leave",button))Leave();
-                Label(new Rect(0,245,540,30),status,line);
+                if(String.IsNullOrEmpty(status))Label(new Rect(0,245,540,30),"KLAX "+Release+"    /    Steam "+Build,line,true);
+                else Label(new Rect(0,245,540,30),status,line);
             }
             if(Button(new Rect(336,279,168,36),"Close",button))Toggle();
         }finally{GUI.matrix=old;GUI.depth=depth;GUI.color=color;}

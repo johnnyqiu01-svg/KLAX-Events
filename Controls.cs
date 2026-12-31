@@ -6,7 +6,7 @@ namespace KLAX {
  // Separate screen-space controls also work on guest seats, where the local
  // game HUD is hidden. The layout uses pixels so CanvasScaler cannot double it.
  internal sealed class Controls : MonoBehaviour {
-    internal RectTransform left,right;
+    internal RectTransform left,right,calls;
     Image shield;
     string language;
     static RectTransform Child(Transform parent,string name){
@@ -55,7 +55,7 @@ namespace KLAX {
         var code=Ui.Language;
         if(code==language)return;
         language=code;
-        Translate(left);Translate(right);
+        Translate(left);Translate(right);if(calls)Translate(calls);
     }
     static void Translate(RectTransform root){
         var t=root.GetComponentInChildren<Text>(true);
@@ -77,7 +77,8 @@ namespace KLAX {
     }
     internal bool Contains(Vector2 pos){
         pos.y=Screen.height-pos.y;
-        return (left && left.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(left,pos)) ||
+        return (calls && calls.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(calls,pos)) ||
+               (left && left.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(left,pos)) ||
                (right && right.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(right,pos));
     }
  }
@@ -132,6 +133,7 @@ namespace KLAX {
             controls=Controls.Make();
             controls.left=controls.Add("Full View",Expand);
             controls.right=controls.Add("Multiplayer",Room.Toggle);
+            if(shared)controls.calls=controls.Add("Callsigns",delegate{showCalls=!showCalls;});
         }
         bool available=!level.ShowingPauseMenu && !level.ShowingOptions &&
             !(UpgradeManager.Instance && UpgradeManager.Instance.HasShowingUpgradePanel) && !wasChoosing;
@@ -141,6 +143,7 @@ namespace KLAX {
         float s=Mathf.Clamp(Mathf.Min(Screen.width/1280f,Screen.height/720f),.85f,3f);
         float y=Screen.height-68*s;
         Controls.Place(controls.left,show&&!guest&&!fullView,10*s,y,116*s,29*s,13*s);
+        if(controls.calls)Controls.Place(controls.calls,show&&shared,10*s,y-68*s,116*s,29*s,13*s);
         Controls.Place(controls.right,show&&shared,10*s,y-34*s,116*s,29*s,13*s);
     }
  }

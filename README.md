@@ -1,12 +1,12 @@
-# KLAX Events 1.6.2 Beta 3
+# KLAX Events 1.6.2 Beta 4
 
 [One-page player guide (PDF)](KLAX-Events.pdf) · All 16 events, what to do and which runways to use.
 
-Download **KLAX-Mod.zip** from **Releases → v1.6.2-beta.3 → Assets**. This ZIP contains the compiled plugin, matching map and player guides. GitHub's source archives omit the plugin.
+Use **KLAX-Mod.zip** for Beta 4. It contains the compiled plugin, matching map and player guides. GitHub's source archives omit the plugin.
 
 Tested on Windows with Mini Airways on Steam branch `mod_feat`, build 27814155. This add-on uses the branch's BepInEx installation and Base Mod. It activates on the four-runway KLAX map supplied here.
 
-**Playing with friends?** The host and every guest must install the same ZIP on the same game build. The shared radar checks the plugin version, Steam build ID and exact map file. No Workshop subscription is required. Select **KLAX Multiplayer** in a blank Level Editor. Beta 1 and Beta 2 players must upgrade together. The map is unchanged.
+**Playing with friends?** Everyone needs Beta 4, the supplied map and the MOD branch. Select **KLAX Multiplayer** in a blank Level Editor. No Workshop subscription is required. The room accepts different valid Steam build IDs if the KLAX version and map match. Use the same game build when possible. Cross-platform play is experimental.
 
 For the map alone, stay on the regular game and open `KLAX.cm1` in **Level Editor → Load Map** or subscribe to [KLAX on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3867416225) if available. Base multiplayer requires a Public Workshop item. Its lobby can be private. Custom events and shared radar require the MOD branch.
 
@@ -21,11 +21,11 @@ For the map alone, stay on the regular game and open `KLAX.cm1` in **Level Edito
 
 The Windows MOD build under Proton is the closest match to the tested setup. Steam also lists a native Linux MOD build. Neither route nor cross-platform multiplayer has been verified on SteamOS. Try solo first.
 
-1. In Desktop Mode, select **mod_feat**. To use Proton, enable **Properties > Compatibility > Force the use of a specific Steam Play compatibility tool** and choose a supported Proton release. Wait for Steam to finish changing builds.
+1. In Desktop Mode, select **mod_feat**. In **Properties > Compatibility**, select **Proton Experimental** from the compatibility tool list. If Steam shows a checkbox to force a specific tool, enable it first. Wait for the Windows build to finish downloading.
 2. Use **Manage > Browse local files**. For Proton, look for `MiniAirways.exe`, `winhttp.dll` and `BepInEx`. Extract the ZIP contents directly into this folder, merging directories and preserving capitalization. Verify `KLAX.cm1` and `BepInEx/plugins/KLAXEvents.dll`.
 3. Start through Steam. If the Windows loader does not start and the supplied `winhttp.dll` exists, use `WINEDLLOVERRIDES="winhttp.dll=n,b" %command%` in empty **Launch Options**. Preserve existing options. [BepInEx Proton instructions](https://github.com/BepInEx/bepinex-docs/blob/master/articles/advanced/steam_interop.md#protonwine)
 4. Set the right trackpad to mouse and R2 to left click in Steam Input. Map L2 to right click to cancel a guest selection. Use the buttons below. **Keys** opens a room-code keypad without the Steam keyboard. Full View expands the sector until restart.
-5. If the buttons are missing in a blank Level Editor, look for `KLAX Events 1.6.2.3` in a fresh `BepInEx/LogOutput.log`. A missing or stale log suggests the loader did not start. Check the branch, launch options and extraction folder.
+5. If the buttons are missing in a blank Level Editor, look for `KLAX Events 1.6.2.4` in a fresh `BepInEx/LogOutput.log`. A missing or stale log suggests the loader did not start. Check the branch, launch options and extraction folder.
 
 Proton runs the Windows version through Wine. The override lets the MOD branch load its own winhttp.dll before Wine's built-in copy. Use it only for this game under Proton. The plugin looks for Windows and Linux fonts, then tries fonts already loaded by the game. If no font covers the controls, it uses English and logs a KLAX font warning. Select the game language again after restarting with suitable fonts installed.
 
@@ -48,22 +48,44 @@ Switching language refreshes the text and font. Arabic labels are shaped for rig
 
 In Realistic mode an aircraft at Low can pass through the correct marker without leaving the sector. Give departing traffic a climb to Normal or High and check that it completes the climb before reaching the matching color and shape. The default altitude-up key is **W**. One step takes a Low aircraft to Normal. The flashing indicator is the requested level. The steady indicator is the current level. If a plane has already passed the marker, turn it back through the exit once it is high enough.
 
-The host and solo views show a brief amber reminder when a low departure heads toward its exit without a climb order. It clears when you order the climb. The plugin never changes the aircraft's altitude or grants handoff credit. To hide the reminder, set **LowDeparture = false** under **[Alerts]** in the config with the game closed.
+The host, solo and connected guest views show a brief amber reminder when a low departure heads toward its exit without a climb order. It clears when you order the climb. The reminder never orders a climb or grants handoff credit. Guests can request a climb with **ALT +**. To hide the reminder, set **LowDeparture = false** under **[Alerts]** in the config with the game closed.
 
 The circled wind arrow points downwind. For an arrow pointing inland, use westbound 24 or 25 toward the ocean. For an arrow pointing toward the ocean, use eastbound 06 or 07. Watch for temporary restrictions during an event.
 
 ## Play with Steam friends (beta)
 
-The host runs the only live shift. Guests can work arrivals from a simplified radar display. Steam messages and control requests were tested locally. A live connection between different Steam accounts still needs verification.
+The host runs the only live shift. Guests can release waiting flights and direct arrivals and departures on the shared radar. The host checks every order. A live connection between different Steam accounts still needs verification.
 
-1. Everyone extracts the same **KLAX-Mod.zip** into their own game folder on the same **mod_feat** build. Use separate online Steam accounts that are friends with the host. Windows is the tested platform.
+1. Everyone extracts the same **KLAX-Mod.zip** into their own game folder on **mod_feat**. Use separate online Steam accounts that are friends with the host. Windows is the tested platform.
 2. In a **blank Level Editor**, select **KLAX Multiplayer** or press **F9**. The host selects **Create room** and shares the code privately with friends. Use **Copy** to share it exactly. The code identifies a Steam lobby. Never post it publicly.
 3. Guests type the code or use **Keys** and select **Find code**. Check the host name and choose **Join**. The host clicks **Approve** for each expected guest. Guests click **Ready**. Everyone must have the exact supplied map file next to the game executable. Re-exporting the map changes its file fingerprint.
 4. Choose **Start shift** on the host. The room loads the map for all ready players. A host can also start alone, select **Multiplayer** or press **F9** during play and approve late guests. Close the panel before controlling aircraft. The shift continues while the panel is open.
-5. Guests click a cyan arrival, then click open air for a heading or a runway button for a landing request. Right-click cancels selection. Yellow indicates selection, green indicates landing, and × marks a closed runway end. The aircraft approaches from the nearer end. A request may be declined due to traffic, a closure, an existing command or the host's landing rules. Check the resulting track and coordinate with the host.
-6. The host handles departures, waypoints, upgrades, score, pause, speed and Full View. Agree on who handles each arrival. The plugin shares events, alert phases, traffic positions, runway availability, wind, camera extent and protected zones. Guests do not receive a full copy of the host's HUD, upgrade state, progress or achievements.
+5. Hold a flight and drag directly to a target. Release to send. The button strip stays out of the way while you drag. A short tap opens the alternative controls, useful for Steam Input. Right-click cancels the selection. Tap the selected aircraft again to close its controls. Use **Callsigns** on either radar to show or hide local flight labels.
+6. Everyone can clear waiting departures and direct ordinary traffic. The host manages upgrades, simulation speed, pause and Full View. Guest controls depend on flight phase and the host's flight rules. The clock, day, wind indicator, parallel runway links and event notices follow the host. The guest gets a separate radar overlay. Progress, upgrade menus and achievements stay on the host.
 7. A brief network interruption clears the guest display after three seconds. The plugin retries the link while the Steam room is intact. If you leave the room, rejoin with its code from a fresh editor. The host can approve you again. Exiting the host shift closes the room. There is no host migration.
    
+### Guest flight controls
+
+Each player renders the map, aircraft symbols, callsigns and previews locally at their own resolution. A lower-resolution host screen does not reduce guest detail. The clock and wind indicator use the local game UI at normal brightness. Both are read-only for guests. For the closest match, keep wind and the same realism options enabled on both machines. Waiting aircraft follow the host's parking positions. The bar stays put when the queue changes. Drag an empty section of the departure bar to move it on your own screen. Right-click the empty bar to reset it. Hover or tap to show the slot number. If there is a unique matching exit, a dotted line leads to it.
+
+An inbound diamond at the edge shows the distance to the sector. Hover to identify the flight and see its route. Small marks beside and below the aircraft show altitude and speed. Pale green marks show a requested increase and amber marks show a requested decrease. The tap controls choose a position clear of traffic when possible and stay there during the selection. Successful, pending and rejected orders give brief feedback.
+
+
+- **Takeoff**. Select a colored departure in the bottom queue. Drag to a runway end or tap its runway number. Each end has its own button. Red means closed. The host checks the runway and traffic before releasing the flight. During a supported takeoff roll, drag into open air to preset the first heading or onto a waypoint to set the first route. For an exit, order a climb after liftoff. Speed controls appear when the realism mod exposes them.
+- **Heading**. Drag from the flight into open air. The arrow shows your order, rounded to five degrees. Hover to see the current route from the host. When there is no cached route, the short trail shows the current heading only. Correct a flight already on approach by assigning a new heading before touchdown.
+- **Landing**. Drag an arrival to the desired runway end or select one of the eight runway numbers. The host still checks wind, runway closures and approach geometry. Green indicates an established approach. If the host disables manual runway-end selection, the approach uses the side nearest the aircraft.
+- **Waypoint**. Drag to a visible waypoint. The host resolves the target, including navigation and holding points. Use the matching exit to hand off a departure. The host handles placement of new waypoints.
+- **Keys**. Hover over a plane or hold it while dragging. Your local Mini Realistic Airways bindings apply. The defaults are **W / S** or the wheel for altitude and **D / A** for speed. The wheel follows the local mod's input rules. A short queue lets you adjust a level and then release a heading. Expired inputs are discarded. Tap a plane to use the buttons instead.
+- **ALT** and **SPD** use the host's Mini Realistic Airways controls when available. Use **+** and **-** to change one step at a time. ALT 1, 2 and 3 mean Low, Normal and High. SPD 1, 2 and 3 mean Slow, Normal and Fast. The number before the arrow is the current level and the number after it is the requested level.
+- **Direct to exit** uses the departure's matching waypoint. A dotted line in the flight's color shows the destination. At Low, order a climb first and wait for ALT 2 or 3. If the aircraft has already passed its marker, send it back through.
+- Check the reply under the controls. **Accepted** confirms the host took the order. Watch the aircraft to confirm the result. **Busy** means another controller is working the flight or orders arrived too quickly. Wait for a fresh radar update before retrying. Confirm the aircraft's position after **No reply**. Closed approaches, unavailable levels and safety restrictions can cause a refusal.
+
+Ground movements and touchdown run automatically. Scripted traffic such as Air Force One, its escorts, rescue helicopters and flyovers follows its event route. A guest cannot override a host selection or a flight that refuses commands.
+
+### Troubleshooting a room code
+
+Compare **You** with **Host**. The current room identifier is `1.6.2-beta.4-r11`. A red **Plugin** row means both players should update to Beta 4 and check for duplicate DLLs. A red **Map** row means to restore the supplied KLAX.cm1 next to the game executable. The displayed fingerprint is shortened. The room checks the entire file. An amber **Steam** row alone allows joining. If play fails across builds, try the same MOD build on both machines and use the Windows build via Proton on Steam Deck.
+
 The controls, lobby and radar use your game language. Other players can choose a different language. If a code fails, confirm both players are online, are Steam friends and have matching versions. Ignore old Role and SteamFriends config entries. For solo, choose **KLAX Solo** or use F7 and Play.
 
 ## Parallel Approach

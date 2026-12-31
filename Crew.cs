@@ -1,0 +1,254 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Linq;
+using UnityEngine;
+
+namespace KLAX {
+ public sealed partial class Sector {
+    Type speedType;
+    FieldInfo advisory,speedDisabled;
+    MethodInfo canChange,climb,descend,speedNow,speedGoal,speedLimit,faster,slower;
+    readonly Dictionary<int,SteamLink.Peer> controllers=new Dictionary<int,SteamLink.Peer>();
+    // Optional Mini Realistic Airways integration. Use its public gameplay
+    // actions so transition times, flight restrictions and TCAS still apply.
+    void BindCommands(Assembly real){
+        if(altitudeType!=null){
+            advisory=altitudeType.GetField("tcasAction_",Any);
+            canChange=altitudeType.GetMethod("get_CanReceiveAltitudeCommand",Any);
+            climb=altitudeType.GetMethod("AircraftClimb",Any);
+            descend=altitudeType.GetMethod("AircraftDescend",Any);
+        }
+        var t=real.GetType("MiniRealisticAirways.AircraftSpeed");
+        if(t==null)return;
+        speedDisabled=t.GetField("speedDisabled_",Any);
+        speedNow=t.GetMethod("GetSpeed",Any);
+        speedGoal=t.GetMethod("get_RequestedSpeed",Any);
+        speedLimit=t.GetMethod("MaxSpeed",Any);
+        faster=t.GetMethod("AircraftSpeedUp",Any);
+        slower=t.GetMethod("AircraftSlowDown",Any);
+        if(speedDisabled!=null&&speedNow!=null&&speedGoal!=null&&speedLimit!=null&&faster!=null&&slower!=null)speedType=t;
+    }
+    static int Step(object value){int v=Convert.ToInt32(value);return v>=1&&v<=3?v:0;}
+    static Waypoint Destination(Aircraft a){
+        Waypoint w;
+        return WaypointManager.Instance && WaypointManager.Instance.TryGetWaypoint(a.colorCode,a.shapeCode,out w)?w:null;
+    }
+    static Track Symbol(int id,Color32 color,int shape,Vector2 pos){
+        return new Track{Id=id,R=color.r,G=color.g,B=color.b,Shape=(byte)Mathf.Clamp(shape,0,3),X=pos.x,Y=pos.y};
+    }
+    static Track DescribeFix(Waypoint w){return Symbol(w.GetInstanceID(),w.color,(int)w.shapeCode,w.transform.position);}
+    static IEnumerable<Waypoint> Waypoints(){
+        if(!WaypointManager.Instance)return Enumerable.Empty<Waypoint>();
+        return WaypointManager.Instance.GetAllWaypoints().Where(w=>w&&w.gameObject.activeInHierarchy&&w.Interactable&&!w.Invisible).Take(24);
+    }
+    static bool WaitingTask(TakeoffTask task){
+        return task && task.isActiveAndEnabled && task.apron && task.apron.isOccupied &&
+               task.apron.takeoffTask==task && !task.isHanging && !task.inCommand &&
+               task!=TakeoffTask.CurrentCommandingTakeoffTask;
+    }
+    static IEnumerable<Track> Queued(){
+        // Waiting flights have no world coordinates. Carry their actual slot and
+        // apron count in X/Y. Older clients ignore these fields for state 4.
+        var manager=TakeoffTaskManager.Instance;
+        var slots=manager&&manager.Aprons!=null?manager.Aprons.Where(a=>a&&a.Interactable&&a.gameObject.activeInHierarchy)
+            .OrderBy(a=>a.transform.position.x).ToArray():new Apron[0];
+        int i=0;
+        foreach(var task in FindObjectsOfType<TakeoffTask>().Where(WaitingTask).OrderBy(t=>t.apron.transform.position.x).ThenBy(t=>t.apron.GetInstanceID())){
+            int index=Array.IndexOf(slots,task.apron);
+            bool fixedSlot=index>=0&&slots.Length<=64;
+            var t=Symbol(task.GetInstanceID(),task.color,(int)task.shapeCode,
+                         fixedSlot?new Vector2(index+1,slots.Length):Vector2.zero);
+            ++i;t.State=4;t.Call="T"+(fixedSlot?index+1:i);yield return t;
+        }
+    }
+    // A task is resolved again on the host. The guest never supplies a
+    // position or mutates a runway. Use the same release handler as a drag.
+    int ClearTakeoff(Request q){
+        int index=q.Value/2;
+        bool start=q.Value%2==0;
+        var r=strips[index];
+        if(!r||(start?r.DisableTakeoffStart:r.DisableTakeoffEnd))return 2;
+        if(TakeoffTask.CurrentCommandingTakeoffTask||TakeoffTask.CurrentCommandingTakeoffPoint||
+           TakeoffTask.CurrentCommandingRunway||Aircraft.CurrentCommandingAircraft)return 1;
+        var task=FindObjectsOfType<TakeoffTask>().FirstOrDefault(x=>WaitingTask(x)&&x.GetInstanceID()==q.Id);
+        if(!task)return 2;
+        var point=start?r.TakeoffStart:r.TakeoffEnd;
+        if(!point)return 2;
+        // The apron can be refilled synchronously before OnPointUp returns.
+        // Acknowledge creation of this flight even if another task took its spot.
+        var created=task.AircraftCreateEvent;
+        bool accepted=false;
+        UnityEngine.Events.UnityAction<Aircraft> confirm=delegate(Aircraft a){accepted=a!=null;};
+        if(created!=null)created.AddListener(confirm);
+        var apron=task.apron;
+        try{
+            task.inCommand=true;
+            TakeoffTask.CurrentCommandingTakeoffTask=task;
+            TakeoffTask.CurrentCommandingRunway=r;
+            TakeoffTask.CurrentCommandingTakeoffPoint=point.gameObject;
+            task.OnPointUp();
+            return accepted||(apron&&!apron.isOccupied&&apron.takeoffTask!=task)?0:2;
+        }finally{
+            if(created!=null)created.RemoveListener(confirm);
+            if(task)task.inCommand=false;
+            TakeoffTask.CurrentCommandingTakeoffPoint=null;
+            TakeoffTask.CurrentCommandingRunway=null;
+            TakeoffTask.CurrentCommandingTakeoffTask=null;
+        }
+    }
+    // During the roll queue a heading or waypoint through the realism mod. It
+    // applies the preset itself when the aircraft actually leaves the runway.
+    static readonly Type presets=Type.GetType("MiniRealisticAirways.TakeoffOrders, MiniRealisticAirways",false);
+    static readonly MethodInfo pendingRoll=presets==null?null:presets.GetMethod("Pending",Any);
+    static bool Rolling(Aircraft a){
+        return a.state==Aircraft.State.TakingOff && pendingRoll!=null && (bool)pendingRoll.Invoke(null,new object[]{a});
+    }
+    static bool AfterRoll(Aircraft a,int heading,Waypoint fix){
+        if(!Rolling(a))return false;
+        object preset=presets.GetMethod("Get",Any).Invoke(null,new object[]{a});
+        presets.GetField("Waypoint",Any).SetValue(preset,fix);
+        presets.GetField("Heading",Any).SetValue(preset,(float)heading);
+        presets.GetField("HasRoute",Any).SetValue(preset,true);
+        return true;
+    }
+    static int FlightMode(Aircraft a){
+        if(a.inCommand||a==Aircraft.CurrentCommandingAircraft||a.commandBehaviour!=CommandBehaviour.ReceiveAndFollow)return 0;
+        if(a.state==Aircraft.State.Landing)return a.OnTheGround?0:2;
+        if(Rolling(a))return 5;
+        if(a.state!=Aircraft.State.Flying&&a.state!=Aircraft.State.GoingAround&&
+           a.state!=Aircraft.State.AutoHover&&a.state!=Aircraft.State.HeadingAfterReachingWaypoint)return 0;
+        return a.direction==Aircraft.Direction.Inbound?1:3;
+    }
+    Track DescribePlane(Aircraft a){
+        var t=Symbol(a.GetInstanceID(),a.color,(int)a.shapeCode,a.transform.position);
+        t.Call=a.callsign;t.Angle=a.heading;t.State=FlightMode(a);
+        // The realism mod also accepts speed presets during the roll.
+        if(!t.Selectable)return t;
+        if(t.State==3){
+            var w=Destination(a);
+            if(w){t.HasExit=true;t.ExitX=w.transform.position.x;t.ExitY=w.transform.position.y;}
+        }
+        try{
+            BindLevels();
+            var alt=altitudeType==null?null:a.GetComponent(altitudeType);
+            if(alt && !(bool)altitudeDisabled.GetValue(alt)){
+                t.Alt=Step(altitude.GetValue(alt));
+                if(advisory!=null&&canChange!=null&&climb!=null&&descend!=null&&(bool)canChange.Invoke(alt,null)){
+                    int action=Convert.ToInt32(advisory.GetValue(alt));
+                    if(action==0||action==3)t.Goal=Step(goalAltitude.GetValue(alt));
+                }
+            }
+            var sp=speedType==null?null:a.GetComponent(speedType);
+            if(sp && !(bool)speedDisabled.GetValue(sp)){
+                t.Speed=Step(speedNow.Invoke(sp,null));
+                t.SpeedGoal=Step(speedGoal.Invoke(sp,null));
+                t.MaxSpeed=Step(speedLimit.Invoke(sp,null));
+            }
+        }catch(Exception ex){
+            altitudeType=speedType=null;
+            Logger.LogWarning("Guest level controls unavailable. "+ex.Message);
+        }
+        return t;
+    }
+    int Handle(SteamLink.Peer p,Request q){
+        if(!Wire.Fresh(q,shift,serial,p.Last))return 3;
+        p.Last=q.Seq;
+        if(!Running)return 4;
+        float now=Time.realtimeSinceStartup;
+        if(now<p.NextOrder)return 1;
+        p.NextOrder=now+.15f;
+        if(q.Order==5){
+            try{return ClearTakeoff(q);}
+            catch(Exception e){Logger.LogWarning("Takeoff declined. "+e.Message);return 2;}
+        }
+        var a=AircraftManager.GetAircraft().FirstOrDefault(v=>v && v.GetInstanceID()==q.Id);
+        if(!a)return 2;
+        float until;
+        if(a.inCommand||a==Aircraft.CurrentCommandingAircraft||
+            (orders.TryGetValue(q.Id,out until)&&until>now&&controllers[q.Id]!=p))return 1;
+        try{
+            var t=DescribePlane(a);
+            if(!t.Selectable)return 2;
+            switch(q.Order){
+              case 0:case 8:
+                if((q.Order==8)!=(t.State==2))return 2;
+                if(t.State==5){
+                    if(!AfterRoll(a,q.Value,null))return 2;
+                    break;
+                }
+                if(a.LandingRunway)typeof(Aircraft).GetProperty("LandingRunway",Any).SetValue(a,null,null);
+                a.SetFlyHeading(q.Value);
+                if(a.IsHovering)a.IsHovering=false;
+                break;
+              case 1:case 7:
+                if(t.State!=1&&t.State!=2)return 2;
+                if(!Approach(a,strips[q.Order==1?q.Value:q.Value/2],q.Order==1?-1:q.Value%2))return 2;
+                break;
+              case 6:case 9:
+                if((q.Order==9)!=(t.State==2))return 2;
+                var fix=Waypoints().FirstOrDefault(v=>v.GetInstanceID()==q.Value);
+                if(!fix||t.State==3&&t.Alt==1&&fix==Destination(a))return 2;
+                if(t.State==5){
+                    if(!AfterRoll(a,Mathf.RoundToInt(a.heading),fix))return 2;
+                }else if(!Route(a,fix))return 2;
+                break;
+              case 2:
+                if(t.Goal==0||Math.Abs(q.Value-t.Goal)!=1)return 2;
+                (q.Value>t.Goal?climb:descend).Invoke(a.GetComponent(altitudeType),null);
+                if(Step(goalAltitude.GetValue(a.GetComponent(altitudeType)))!=q.Value)return 2;
+                break;
+              case 3:
+                if(t.SpeedGoal==0||Math.Abs(q.Value-t.SpeedGoal)!=1||q.Value>t.MaxSpeed)return 2;
+                (q.Value>t.SpeedGoal?faster:slower).Invoke(a.GetComponent(speedType),null);
+                if(Step(speedGoal.Invoke(a.GetComponent(speedType),null))!=q.Value)return 2;
+                break;
+              case 4:
+                if(!t.HasExit||t.Alt==1)return 2;
+                var w=Destination(a);
+                if(!w)return 2;
+                if(!Route(a,w))return 2;
+                break;
+              default:return 2;
+            }
+            if(orders.Count>=64){
+                foreach(var key in orders.Where(x=>x.Value<=now).Select(x=>x.Key).ToArray()){orders.Remove(key);controllers.Remove(key);}
+            }
+            orders[q.Id]=now+.75f;controllers[q.Id]=p;
+            return 0;
+        }catch(Exception ex){Logger.LogWarning("Order declined. "+ex.Message);return 2;}
+    }
+    static bool Route(Aircraft a,Waypoint w){
+        // OnPointUp handles ordinary, user-placed and holding waypoints,
+        // including cancelling an established approach. Preserve host input.
+        var plane=Aircraft.CurrentCommandingAircraft;
+        var runway=Aircraft.CurrentCommandingRunway;
+        var waypoint=Aircraft.CurrentCommandingWaypoint;
+        try{
+            Aircraft.CurrentCommandingAircraft=a;
+            Aircraft.CurrentCommandingRunway=null;
+            Aircraft.CurrentCommandingWaypoint=w;
+            a.OnPointUp(true);
+            return a.NextWayPoint==w.transform || (w is PlaceableWaypoint && a.HARWNxtWP==w) ||
+                   (w is WaypointAutoHover && a.state==Aircraft.State.AutoHover);
+        }finally{
+            Aircraft.CurrentCommandingAircraft=plane;
+            Aircraft.CurrentCommandingRunway=runway;
+            Aircraft.CurrentCommandingWaypoint=waypoint;
+        }
+    }
+    static bool Approach(Aircraft a,Runway runway,int end){
+        var mouse=typeof(Aircraft).GetField("MousePos",Any);
+        if(mouse==null||!runway)return false;
+        var prev=mouse.GetValue(a);
+        try{
+            mouse.SetValue(a,end<0?a.transform.position:(end==0?runway.PILSStart:runway.PILSEnd).position);
+            bool start=a.GetClosestRunwayPoint(runway)==(Vector2)runway.PILSStart.position;
+            if(end>=0&&start!=(end==0))return false;
+            if(start?runway.DisablePILSStart:runway.DisablePILSEnd)return false;
+            a.TrySetupLanding(runway,true);
+            return a.LandingRunway==runway;
+        }finally{mouse.SetValue(a,prev);}
+    }
+ }
+}

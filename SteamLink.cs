@@ -11,7 +11,8 @@ namespace KLAX {
     internal sealed class Peer {
         internal SteamNetworkingIdentity Address;
         internal float Seen=-100,NextOrder;
-        internal int Last;
+        internal int Last,LastPreview;
+        internal float NextPreview;
         internal bool Active {get{return Time.realtimeSinceStartup-Seen<4;}}
     }
     readonly Dictionary<ulong,Peer> peers=new Dictionary<ulong,Peer>();
@@ -34,12 +35,12 @@ namespace KLAX {
     void Accept(SteamNetworkingMessagesSessionRequest_t req){
         if(peers.ContainsKey(req.m_identityRemote.GetSteamID64()))SteamNetworkingMessages.AcceptSessionWithUser(ref req.m_identityRemote);
     }
-    internal void Send(byte[] packet,bool reliable=false,bool all=false){
+    internal void Send(byte[] packet,bool reliable=false,bool all=false,Peer only=null){
         int flags=(reliable?Steamworks.Constants.k_nSteamNetworkingSend_ReliableNoNagle:Steamworks.Constants.k_nSteamNetworkingSend_UnreliableNoNagle)
                     |Steamworks.Constants.k_nSteamNetworkingSend_AutoRestartBrokenSession;
         var pin=GCHandle.Alloc(packet,GCHandleType.Pinned);
         try{
-            foreach(var p in peers.Values)if(all||p.Active)
+            foreach(var p in peers.Values)if((all||p.Active)&&(only==null||p==only))
                 SteamNetworkingMessages.SendMessageToUser(ref p.Address,pin.AddrOfPinnedObject(),(uint)packet.Length,flags,Channel);
         }finally{pin.Free();}
     }
