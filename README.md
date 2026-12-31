@@ -1,0 +1,129 @@
+# KLAX Events 1.6.2 Beta 1
+
+[One-page player guide (PDF)](KLAX-Events.pdf) · All 16 events, what to do and which runways to use.
+
+Download **KLAX-Mod.zip** from **Releases → v1.6.2-beta.1 → Assets**. This ZIP contains the compiled plugin, matching map and player guides. GitHub's source archives omit the plugin.
+
+Tested on Windows with Mini Airways on Steam branch `mod_feat`, build 27814155. This add-on uses the branch's BepInEx installation and Base Mod. It activates on the four-runway KLAX map supplied here.
+
+**Playing with friends?** The host and every guest must install the same ZIP on the same game build. The shared radar checks the plugin version, Steam build ID and exact map file. No Workshop subscription is required. Use **F9** in a blank Level Editor.
+
+For the map alone, stay on the regular game and open `KLAX.cm1` in **Level Editor → Load Map** or subscribe to [KLAX on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3867416225) if available. Base multiplayer requires a Public Workshop item. Its lobby can be private. Custom events and shared radar require the MOD branch.
+
+## Install or update on Windows
+
+1. Close Mini Airways. Right-click it in your Steam Library, open **Properties → Game Versions & Betas**, select **mod_feat** and wait for the download.
+2. Choose **Manage → Browse local files**. Copy the folder path from File Explorer. This is the folder containing `MiniAirways.exe`. Back up any personal edits to `KLAX.cm1` before updating.
+3. Right-click **KLAX-Mod.zip → Extract All…**. Replace the suggested destination with that exact folder path. Select **Extract** and merge the existing folders. Allow replacement of the matching KLAX files on upgrade. Keep your existing BepInEx folder and configuration.
+4. Check that `KLAX.cm1` is beside `MiniAirways.exe` and that `BepInEx\plugins\KLAXEvents.dll` exists. If you see an extra `KLAX-Mod` folder, move its contents up one level. Keep just one copy of the plugin under BepInEx. The player guides are in `KLAX Events`.
+
+## SteamOS and Steam Deck · experimental
+
+Steam lists a Linux build of mod_feat. Native Linux, Proton and cross-platform rooms have not been tested. Try solo before inviting friends.
+
+1. In Desktop Mode, select **mod_feat** and start the game once. Close it, then use **Manage → Browse local files**. Check for the branch's BepInEx installation. If missing, confirm the branch and download before continuing.
+2. Open the ZIP in Ark and extract its contents directly into the game folder. Merge directories and preserve capitalization. Verify `KLAX.cm1` and `BepInEx/plugins/KLAXEvents.dll` relative to the game folder. Map F7, F8 and F9 to controller buttons using Steam Input, or use a keyboard. Use the trackpad as a mouse for the radar.
+3. Launch through Steam. Check for `Loading [KLAX Events 1.6.2]` in `BepInEx/LogOutput.log` and test **F7 → Play → F8**. If there is no BepInEx log on native Linux, check the [Linux launcher instructions](https://docs.bepinex.dev/master/articles/advanced/steam_interop.html) for the installed loader.
+4. For a Proton fallback, force Proton in **Properties → Compatibility**, wait for the Windows build to install and check the ZIP paths again. Only if the Windows build includes `winhttp.dll` and the loader fails to start, try `WINEDLLOVERRIDES="winhttp=n,b" %command%` in the game's empty **Launch Options**. Preserve any custom options. Remove the override when switching back to native Linux. See [BepInEx under Proton](https://docs.bepinex.dev/articles/advanced/proton_wine.html).
+
+## Language
+
+Event titles, timers, instructions, warnings and station status follow each player's selected game language. The MOD build exposes 15 languages. Changes take effect when the plugin draws again. Unknown codes fall back to English. Map labels, runway designators and callsigns stay the same for everyone. See the [translated event guide](Languages.md).
+
+## Start a shift
+
+1. Complete the installation above. For solo play, the bundled map works without a Workshop subscription.
+2. Launch through Steam. Open **Level Editor**, press **F7** in the empty editor and select **Play**. You can also use **Load Map** and choose the CM1 file.
+3. Look for **KLAX / Extended airspace** above the map. Press **F8** to open the maximum view immediately. Restart the shift to return to the starting view.
+4. Use the game's speed controls to fast-forward. For 5× speed, close the game and set `EnableFiveSpeed = true` in `BepInEx\config\com.mini.airways.basemod.cfg` before restarting. Base Mod 1.2.37 disables this option by default. Both aircraft and the event countdown accelerate. At 5× the first event arrives about 9–15 seconds into normal gameplay. The intro and paused time are excluded.
+
+### Why a departure can fly through its exit
+
+In Realistic mode an aircraft at Low can pass through the correct marker without leaving the sector. Give departing traffic a climb to Normal or High and check that it completes the climb before reaching the matching color and shape. The default altitude-up key is **W**. One step takes a Low aircraft to Normal. The flashing indicator is the requested level. The steady indicator is the current level. If a plane has already passed the marker, turn it back through the exit once it is high enough.
+
+The host and solo views show a brief amber reminder when a low departure heads toward its exit without a climb order. It clears when you order the climb. The plugin never changes the aircraft's altitude or grants handoff credit. To hide the reminder, set **LowDeparture = false** under **[Alerts]** in the config with the game closed.
+
+The circled wind arrow points downwind. For an arrow pointing inland, use westbound 24 or 25 toward the ocean. For an arrow pointing toward the ocean, use eastbound 06 or 07. Watch for temporary restrictions during an event.
+
+## Play with Steam friends (beta)
+
+The host runs the only live shift. Guests can work arrivals from a simplified radar display. Steam messages and control requests were tested locally. A live connection between different Steam accounts still needs verification.
+
+1. Everyone extracts the same **KLAX-Mod.zip** into their own game folder on the same **mod_feat** build. Use separate online Steam accounts that are friends with the host. Windows is the tested platform.
+2. In a **blank Level Editor**, press **F9**. The host selects **Create room** and shares the code privately with friends. Use **Copy** to share it exactly. The code identifies a Steam lobby. Never post it publicly.
+3. Guests enter the code and select **Find code**. Check the host name and choose **Join**. The host clicks **Approve** for each expected guest. Guests click **Ready**. Everyone must have the exact supplied map file next to the game executable. Re-exporting the map changes its file fingerprint.
+4. Choose **Start shift** on the host. The room loads the map for all ready players. A host can also start alone, open **F9** during play and approve late guests. Close the panel before controlling aircraft. The shift continues while the panel is open.
+5. Guests click a cyan arrival, then click open air for a heading or a runway button for a landing request. Right-click cancels selection. Yellow indicates selection, green indicates landing, and × marks a closed runway end. The aircraft approaches from the nearer end. A request may be declined due to traffic, a closure, an existing command or the host's landing rules. Check the resulting track and coordinate with the host.
+6. The host handles departures, waypoints, upgrades, score, pause, speed and F8. Agree on who handles each arrival. The plugin shares events, alert phases, traffic positions, runway availability, wind, camera extent and protected zones. Guests do not receive a full copy of the host's HUD, upgrade state, progress or achievements.
+7. A brief network interruption clears the guest display after three seconds. The plugin retries the link while the Steam room is intact. If you leave the room, rejoin with its code from a fresh editor. The host can approve you again. Exiting the host shift closes the room. There is no host migration.
+   
+The room panel uses English controls. In-flight event and station messages follow each player's settings. If a code fails, confirm both players are online, are Steam friends and have matching versions. Ignore old Role and SteamFriends config entries. For solo, use F7 and Play.
+
+## Parallel Approach
+
+Pick **Parallel Approach** when offered. Hold the marker at either end of the intended pair for about one second. The connecting lines mark the upgraded pair. A second upgrade opens the other pair. Keep aircraft separated until both have landing clearance on their respective runways. A go-around breaks the parallel approach. Choose the direction that agrees with the current wind.
+
+## Adjust the pace
+
+Close the game, edit `BepInEx\config\local.klax.events.cfg`, save and restart. The plugin creates this file on first launch.
+
+```ini
+[Events]
+FirstMin = 45
+FirstMax = 75
+BreakMin = 60
+BreakMax = 150
+
+[Airspace]
+Start = 9
+Maximum = 14
+```
+
+Times are whole seconds at normal speed. The first delay starts when regular gameplay begins. Each break starts when the previous event ends. The clock stops in the pause menu. The 16 KLAX events run one at a time in shuffled sets, with no immediate repeats. Native traffic continues independently.
+
+For busier play try a 30–55 second break. For more recovery time try 120–180 seconds. Both delay ranges accept 5–3600 seconds. A maximum below its minimum uses the minimum.
+
+Start accepts 7.5–14 and Maximum accepts 11.5–14. The background limits the view on wider screens. At 16:9, the defaults give 44% more visible area at the start and 48% more at maximum compared with the standalone map. The editor still displays the native limits.
+
+## Event guide
+
+The host chooses the route once per event. Rescue, VFR crossing and stadium routes change on the next occurrence, and each can run in either direction. The dotted preview and the moving marker follow the same route on every radar, including for late arrivals to a room. The wind, runway availability and traffic can still limit the host's choices.
+
+| Event | What to do |
+| --- | --- |
+| Santa Ana winds | After ten seconds, use the ocean end for eastbound arrivals and departures. With the bundled realism mod's wind enabled, the event temporarily turns the wind easterly. |
+| Marine layer | Ten seconds after the warning, the outer strips stop accepting arrivals. Departures remain available. |
+| Air Force One | Keep clear of the three moving rings. The 747 lands automatically on 24R or 06L. The two F-16s break away before touchdown. |
+| Wildfire emergency | Avoid the fire at one of four foothill sites. Watch for FIR101 and FIR102. The ring contracts during the final 18 seconds. |
+| Runway inspection | The banner names both ends of the selected strip. The inspection starts after at least ten seconds and waits for traffic to clear. |
+| Pacific arrival rush | Space up to four additional arrivals from the west. The counter shows how many have entered and when the next slot will be checked. |
+| Pacific evening bank | Land the cyan PAC arrivals for one point each. The next available target is highlighted. At ten or more active aircraft, the event looks for existing western arrivals to avoid adding load. |
+| Runway preferences | Earn one point per outer landing or new inner departure. All runways remain available. |
+| Shoreline departure | Keep new westbound departures within 18° of runway heading until they pass the temporary SHORE mark. Each successful departure earns one point. |
+| Over-ocean operations | Clear both complexes. Northern runways receive arrivals from the Pacific and southern runways launch departures toward it. The flow change waits for committed traffic and may be deferred. |
+| Bay rescue | Look for the helicopter at one of four offshore search sites. Avoid the shrinking amber ring. |
+| Medical diversion | Land the tagged MED arrival before the deadline for three points. |
+| VFR crossing | Watch the diagonal crossing. Its cyan track is advisory and carries no penalty. |
+| Heavy wake | A HEAVY tag designates a simulated heavy. After touchdown the strip blocks new arrivals for 18 seconds. Use the adjacent runway. |
+| Stadium flyover | Keep clear of the inland flyover ring. It crosses once and leaves. |
+| Earthquake response | Up to two staggered 19-second inspections, with a reopening interval. Only one strip closes at any time. An occupied strip can delay or cancel a check. |
+
+The KLAX point counter is specific to this shift and separate from the base game's score. The three moving routes preview for nine seconds. The rescue and flyover rings allow an additional eight seconds of grace. MED and HEAVY select a regular controllable flight. If none is available within 30 seconds, the event stands down. The medical deadline and runway preferences are bonus challenges without additional loss conditions.
+
+### Air Force One
+
+The formation uses one of five entries in the active direction. It can fly straight in or join from a shallow or wider offset on either side. The 747 settles on the centerline before the escorts peel away. All three protected zones follow the actual aircraft positions through the turn.
+
+The north outer runway closes to regular traffic for the event. After ten seconds the formation arrives. Wind at the start determines the approach direction when the realism mod supplies a wind reading. The default direction is westbound. The escorts turn away separately and the central ring shrinks on final. The runway reopens after rollout. The timer counts down to reopening based on the distance to the runway.
+
+The three aircraft are scripted radar tracks with original silhouettes. They have no player controls, fuel incidents, regular landing points or campaign achievements. Their moving zones affect real traffic through the game's restricted-area counter. An amber ring turns red when traffic gets close. A continuous incursion lasting at least 1.25 seconds incurs one penalty across overlapping rings. Initial grace is three seconds after formation entry and eight seconds for the fire. Clear the rings completely before re-entering.
+
+Rush arrivals and tankers use regular aircraft. They wait while ten or more aircraft are active or the entry point is occupied and may be skipped if the event expires. Rush arrivals are at least 18 seconds apart. Aircraft stay in play after their event ends.
+
+## Workshop and removal
+
+The CM1 map works on its own. For the Workshop, use the regular Steam release and the original CM1, cover and description. Resaving in the older MOD editor can drop the regular release's weather and parallel-runway fields. The MOD add-on registers the two pairs through Base Mod at runtime. Distribute this add-on separately.
+
+To disable the add-on, close the game and move `KLAXEvents.dll` out of `BepInEx/plugins`. The map and guides can stay. Keep BepInEx and other plugins installed. For a source build, download the GitHub source separately. Run `./build.ps1 -game 'E:\steam\steamapps\common\Mini Airways'` from the source folder in Windows PowerShell, adjusting the path to your MOD installation.
+
+Map geography uses 2024 U.S. Census Bureau TIGER/Line roads and water for Los Angeles, Orange and Ventura counties. Airspace and runway spacing are simplified for play.

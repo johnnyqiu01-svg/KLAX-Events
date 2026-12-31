@@ -1,0 +1,247 @@
+using System;
+using System.Linq;
+using System.IO;
+using System.Collections.Generic;
+using UnityEngine;
+using Steamworks;
+using MM=Steamworks.SteamMatchmaking;
+namespace KLAX {
+ internal static class Code {
+    const string Letters="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const ulong Common=0x0186000000000000UL;
+    internal static string Print(ulong v){
+        int count=(v>>32)==(Common>>32)?7:13;
+        if(count==7)v&=0xffffffff;
+        string s="";
+        for(int i=0;i<count;i++){s=Letters[(int)(v&31)]+s;v>>=5;}
+        return count==7?s.Insert(3,"-"):s.Insert(4,"-").Insert(9,"-");
+    }
+    internal static ulong Read(string s){
+        s=s.Trim().ToUpperInvariant().Replace("-","").Replace(" ","");
+        if(s.Length!=7 && s.Length!=13)return 0;
+        ulong v=0;
+        foreach(char c in s){
+            int n=Letters.IndexOf(c);if(n<0||v>(ulong.MaxValue>>5))return 0;
+            v=(v<<5)|(uint)n;
+        }
+        return s.Length==13?v:v>uint.MaxValue?0:Common|v;
+    }
+ }
+ public sealed partial class Room : MonoBehaviour {
+    const string Map="8C88FE3329F198A916D555E2726760E4486CB37907A0D4E7079502E84987B2F8";
+    static string Version {get{return "1.6.2/"+SteamApps.GetAppBuildId()+"/"+Map;}}
+    static Room instance;
+    internal static bool Visible {get{return instance && instance.open;}}
+    internal static string Mode {get{return !instance||!instance.playing?"solo":instance.host?"host":"guest";}}
+    internal static string Peers {get{return instance?instance.roster:"";}}
+    static string FileName {get{return Path.Combine(BepInEx.Paths.GameRootPath,"KLAX.cm1");}}
+    Creator.CreatorManager editor;
+    bool host,playing,open,ready,starting;
+    string typed="",roster="",ticket="",status="";
+    CSteamID lobby,owner,lookup;
+    float refresh,deadline;
+    int pending;
+    CallResult<LobbyCreated_t> created;
+    CallResult<LobbyEnter_t> joined;
+    Callback<LobbyDataUpdate_t> data;
+    class Seat {internal CSteamID id;internal string ticket,name;internal bool ok,ready,match;}
+    readonly List<Seat> seats=new List<Seat>();
+    static bool Friend(CSteamID id){return SteamFriends.GetFriendRelationship(id)==EFriendRelationship.k_EFriendRelationshipFriend;}
+    static string Id(CSteamID id){return id.m_SteamID.ToString();}
+    static string Name(CSteamID id){
+        string name=SteamFriends.GetFriendPersonaName(id).Replace("<","").Replace(">","").Replace("\n"," ").Replace("\r"," ");
+        return name.Substring(0,Math.Min(24,name.Length));
+    }
+    static bool FileOK(){
+        try{
+            using(var h=System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(h.ComputeHash(File.ReadAllBytes(FileName))).Replace("-","")==Map;
+        }catch(Exception){return false;}
+    }
+    internal static void OnScene(string name){
+        if(name=="CreatorPlayer" && instance && instance.starting){instance.starting=false;return;}
+        CloseRoom();
+        var e=FindObjectOfType<Creator.CreatorManager>();
+        if(e){
+            var go=new GameObject("KLAX dispatch");DontDestroyOnLoad(go);
+            instance=go.AddComponent<Room>();instance.editor=e;
+        }
+    }
+    internal static void CloseRoom(){
+        if(instance){var o=instance;instance=null;o.Leave();Destroy(o.gameObject);}
+    }
+    void OnApplicationQuit(){Leave();}
+    void OnDestroy(){Leave();if(instance==this)instance=null;}
+    void Leave(){
+        if(created!=null){created.Dispose();created=null;}
+        if(joined!=null){joined.Dispose();joined=null;}
+        if(data!=null){data.Dispose();data=null;}
+        if(lobby.IsValid() && SteamManager.Initialized){
+            if(host){MM.SetLobbyJoinable(lobby,false);MM.SetLobbyData(lobby,"live","end");}
+            MM.LeaveLobby(lobby);
+        }
+        lobby=lookup=owner=CSteamID.Nil;roster="";pending=0;seats.Clear();ready=false;status="";
+    }
+    bool Blank(){return editor && String.IsNullOrEmpty(editor.MapName.text)&&!FindObjectOfType<Creator.BaseCreator>();}
+    bool Check(){
+        if(!Blank()){status="Open a blank Level Editor first.";return false;}
+        if(!FileOK()){status="KLAX.cm1   /   Install the matching map beside the EXE.";return false;}
+        if(!SteamManager.Initialized || !SteamUser.BLoggedOn()){status="Steam offline";return false;}
+        return true;
+    }
+    void Create(){
+        if(!Check())return;
+        Leave();pending=1;deadline=Time.realtimeSinceStartup+20;
+        created=CallResult<LobbyCreated_t>.Create(Created);
+        created.Set(MM.CreateLobby(ELobbyType.k_ELobbyTypeFriendsOnly,4));
+    }
+    void Created(LobbyCreated_t result,bool error){
+        pending=0;
+        if(error||result.m_eResult!=EResult.k_EResultOK){status="Steam   /   "+result.m_eResult;return;}
+        lobby=new CSteamID(result.m_ulSteamIDLobby);owner=SteamUser.GetSteamID();host=true;
+        if(!MM.SetLobbyData(lobby,"klax",Version)||!MM.SetLobbyData(lobby,"controller",Id(owner))||!MM.SetLobbyData(lobby,"live","0")){
+            Leave();status="Steam lobby unavailable";return;
+        }
+        Sector.Logger.LogInfo("KLAX friends lobby created. Code round trip "+(Code.Read(Code.Print(lobby.m_SteamID))==lobby.m_SteamID));
+    }
+    void Find(){
+        if(!Check())return;
+        Leave();lookup=new CSteamID(Code.Read(typed));
+        if(!lookup.IsValid()||!lookup.IsLobby()){status="Check room code";return;}
+        data=Callback<LobbyDataUpdate_t>.Create(Found);
+        pending=2;deadline=Time.realtimeSinceStartup+12;
+        if(!MM.RequestLobbyData(lookup)){pending=0;status="Lobby unavailable";}
+    }
+    void Found(LobbyDataUpdate_t result){
+        if(pending!=2||result.m_ulSteamIDLobby!=lookup.m_SteamID)return;
+        pending=0;
+        ulong id;
+        if(result.m_bSuccess==0||!ulong.TryParse(MM.GetLobbyData(lookup,"controller"),out id)){status="Lobby unavailable";return;}
+        owner=new CSteamID(id);
+        if(!Friend(owner)){status="Steam friends only";return;}
+        if(MM.GetLobbyData(lookup,"klax")!=Version){status="Check game, map and plugin versions";return;}
+        pending=3;status=Name(owner);
+    }
+    void Join(){
+        pending=4;deadline=Time.realtimeSinceStartup+20;
+        joined=CallResult<LobbyEnter_t>.Create(Joined);joined.Set(MM.JoinLobby(lookup));
+    }
+    void Joined(LobbyEnter_t result,bool error){
+        pending=0;
+        if(error||result.m_EChatRoomEnterResponse!=1){status="Join failed   /   "+result.m_EChatRoomEnterResponse;return;}
+        lobby=new CSteamID(result.m_ulSteamIDLobby);host=false;
+        if(lobby!=lookup||!Valid()){Leave();status="Host or version changed";return;}
+        ticket=Guid.NewGuid().ToString("N");
+        MM.SetLobbyMemberData(lobby,"klax",Version);
+        MM.SetLobbyMemberData(lobby,"ticket",ticket);
+        MM.SetLobbyMemberData(lobby,"ready","0");status="";
+    }
+    bool Valid(){
+        return MM.GetLobbyOwner(lobby)==owner && (host||Friend(owner)) &&
+            MM.GetLobbyData(lobby,"controller")==Id(owner) && MM.GetLobbyData(lobby,"klax")==Version &&
+            MM.GetLobbyData(lobby,"live")!="end";
+    }
+    bool Approved(){return MM.GetLobbyData(lobby,"ok"+Id(SteamUser.GetSteamID()))==ticket;}
+    void Poll(){
+        if(!SteamManager.Initialized||!SteamUser.BLoggedOn()){roster="";return;}
+        if(!Valid()){Leave();status="Room closed";open=true;return;}
+        if(!host){
+            bool ok=Approved();
+            roster=ok&&ready?Id(owner):"";
+            if(!playing && ok && ready && MM.GetLobbyData(lobby,"live")=="1")Launch();
+            return;
+        }
+        seats.Clear();
+        for(int i=0;i<MM.GetNumLobbyMembers(lobby);i++){
+            var id=MM.GetLobbyMemberByIndex(lobby,i);if(id==owner)continue;
+            var s=new Seat{id=id,name=Name(id),ticket=MM.GetLobbyMemberData(lobby,id,"ticket")};
+            s.match=Friend(id)&&MM.GetLobbyMemberData(lobby,id,"klax")==Version&&s.ticket.Length==32;
+            s.ok=s.match&&MM.GetLobbyData(lobby,"ok"+Id(id))==s.ticket;
+            s.ready=s.ok&&MM.GetLobbyMemberData(lobby,id,"ready")=="1";
+            seats.Add(s);
+        }
+        roster=string.Join(",",seats.Where(x=>x.ready).Select(x=>Id(x.id)).OrderBy(v=>v).ToArray());
+    }
+    void Launch(){
+        if(playing||!Check()||!Valid())return;
+        editor._Load(FileName);
+        if(string.IsNullOrEmpty(editor.MapName.text)){status="Map load failed";return;}
+        starting=playing=true;open=false;
+        if(host)MM.SetLobbyData(lobby,"live","1");
+        Sector.Logger.LogInfo("Launching shared KLAX radar as "+Mode);
+        editor.PlayMap();
+    }
+
+    void Update(){
+        if(instance!=this||starting)return;
+        try{
+            if(Input.GetKeyDown(KeyCode.F9)){
+                open=!open;
+                if(open&&!playing&&!lobby.IsValid())Check();
+            }
+            float now=Time.realtimeSinceStartup;
+            if(pending!=0&&pending!=3&&now>deadline){Leave();status="Steam timeout";}
+            if(lobby.IsValid()&&now>=refresh){refresh=now+.45f;Poll();}
+        }catch(Exception ex){Sector.Logger.LogWarning(ex);Leave();status="Room unavailable";}
+    }
+    GUIStyle heading,line,field,button;
+    void OnGUI(){
+        if(instance!=this || !open)return;
+        var old=GUI.matrix;var color=GUI.color;
+        int depth=GUI.depth;
+        try{
+            GUI.depth=-2000;
+            float s=Mathf.Min(Screen.height/720f,Screen.width/880f);
+            GUI.matrix=Matrix4x4.TRS(new Vector3(Screen.width*.5f-270*s,Screen.height*.5f-168*s,0),Quaternion.identity,Vector3.one*s);
+            if(heading==null){
+                heading=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,fontSize=21,fontStyle=FontStyle.Bold,richText=false};
+                line=new GUIStyle(heading){fontSize=15,fontStyle=FontStyle.Normal};
+                field=new GUIStyle(GUI.skin.textField){alignment=TextAnchor.MiddleCenter,fontSize=21};
+                button=new GUIStyle(GUI.skin.button){fontSize=15,richText=false};
+            }
+            GUI.color=new Color(.044f,.065f,.085f,.99f);GUI.DrawTexture(new Rect(0,0,540,336),Texture2D.whiteTexture);
+            GUI.color=new Color(.47f,.90f,1);GUI.DrawTexture(new Rect(0,0,540,3),Texture2D.whiteTexture);
+            GUI.Label(new Rect(0,12,540,35),"KLAX    /    SHARED RADAR     1.6",heading);
+            GUI.color=Color.white;
+            if(!lobby.IsValid()){
+                GUI.Label(new Rect(10,51,520,36),"Steam friends   /   1 host + 3 guests",line);
+                if(!playing && (pending==0||pending==3)){
+                    if(pending==0){
+                        if(GUI.Button(new Rect(40,96,460,40),"Create room",button))Create();
+                        typed=GUI.TextField(new Rect(40,156,260,42),typed,19,field);
+                        if(GUI.Button(new Rect(310,156,190,42),"Find code",button))Find();
+                    }else{
+                        if(GUI.Button(new Rect(40,136,220,42),"Back",button))Leave();
+                        if(GUI.Button(new Rect(280,136,220,42),"Join",button))Join();
+                    }
+                }
+                GUI.Label(new Rect(0,211,540,34),pending==0||pending==3?status:"Steam ...",line);
+            }else{
+                GUI.Label(new Rect(0,48,540,38),Code.Print(lobby.m_SteamID),heading);
+                if(GUI.Button(new Rect(432,50,84,32),"Copy",button))GUIUtility.systemCopyBuffer=Code.Print(lobby.m_SteamID);
+                if(host){
+                    int y=90;
+                    foreach(var seat in seats){
+                        GUI.Label(new Rect(10,y,324,32),seat.name,line);
+                        if(seat.match&&!seat.ok){
+                            if(GUI.Button(new Rect(336,y,168,32),"Approve",button))
+                                MM.SetLobbyData(lobby,"ok"+Id(seat.id),seat.ticket);
+                        }else GUI.Label(new Rect(336,y,168,32),seat.ready?"Ready":seat.ok?"Waiting":"Check version",line);
+                        y+=36;
+                    }
+                    if(seats.Count==0)GUI.Label(new Rect(0,119,540,32),"Share this code with your Steam friends",line);
+                    if(!playing && seats.All(x=>x.ready) && GUI.Button(new Rect(40,205,460,40),seats.Count==0?"Start now   /   Allow late joins":"Start shift",button))Launch();
+                }else{
+                    GUI.Label(new Rect(10,102,520,34),Name(owner),line);
+                    if(!playing && Approved()&&!ready){
+                        if(GUI.Button(new Rect(40,163,460,44),"Ready",button)){ready=true;MM.SetLobbyMemberData(lobby,"ready","1");}
+                    }else GUI.Label(new Rect(0,166,540,32),playing?"Shared radar":ready?"Ready   /   Waiting for host":"Waiting for approval",line);
+                }
+                if(!playing && GUI.Button(new Rect(40,279,160,36),"Leave",button))Leave();
+                GUI.Label(new Rect(0,245,540,30),status,line);
+            }
+            if(GUI.Button(new Rect(336,279,168,36),"Close    F9",button))open=false;
+        }finally{GUI.matrix=old;GUI.depth=depth;GUI.color=color;}
+    }
+ }
+}

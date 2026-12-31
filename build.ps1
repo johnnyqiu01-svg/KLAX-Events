@@ -1,0 +1,14 @@
+param([string]$game='E:\steam\steamapps\common\Mini Airways')
+$ErrorActionPreference='Stop'
+$managed=Join-Path $game 'MiniAirways_Data\Managed'
+foreach ($dependency in @('MiniAirways_Data\Managed\Assembly-CSharp.dll','BepInEx\core\BepInEx.dll')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $game $dependency) -PathType Leaf)) {
+        throw "Missing $dependency in $game. Building KLAX Events requires the Windows mod_feat branch. For the public game, load KLAX.cm1 directly."
+    }
+}
+$refs='mscorlib','netstandard','System','System.Core','Assembly-CSharp','UnityEngine','UnityEngine.CoreModule','UnityEngine.TextRenderingModule','UnityEngine.IMGUIModule','UnityEngine.InputLegacyModule','Unity.TextMeshPro','UnityEngine.UI','UnityEngine.Physics2DModule','UnityEngine.AudioModule','UnityEngine.UIModule','Unity.Localization','Unity.ResourceManager','com.rlabrecque.steamworks.net'
+$flags=@('/noconfig','/nologo','/codepage:65001','/target:library','/nostdlib+','/optimize+',"/reference:$game\BepInEx\core\BepInEx.dll")
+foreach($ref in $refs){ $flags+="/reference:$managed\$ref.dll" }
+$output=Join-Path $PSScriptRoot 'KLAXEvents.dll'
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" @flags "/out:$output" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Dispatch.cs" "$PSScriptRoot\Formation.cs" "$PSScriptRoot\Station.cs" "$PSScriptRoot\SteamLink.cs" "$PSScriptRoot\Wire.cs" "$PSScriptRoot\Words.cs" "$PSScriptRoot\Radar.cs" "$PSScriptRoot\Extra.cs" "$PSScriptRoot\Room.cs" "$PSScriptRoot\Phrases.cs"
+if($LASTEXITCODE){ throw 'Compilation failed' }
