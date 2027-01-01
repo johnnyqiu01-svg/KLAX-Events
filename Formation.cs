@@ -119,7 +119,7 @@ namespace KLAX {
             if(margin>0){entered.Remove(a);if(margin>.18f)inside.Remove(a);continue;}
             float when;
             if(!entered.TryGetValue(a,out when)){entered[a]=t;continue;}
-            if(t<(formation?3:8) || t-when<1.25f || !RestrictedAreaManager.Instance || !inside.Add(a))continue;
+            if(practice||t<(formation?3:8) || t-when<1.25f || !RestrictedAreaManager.Instance || !inside.Add(a))continue;
             Logger.LogInfo("Protected zone entered "+a.callsign);
             RestrictedAreaManager.Instance.AreaEnter(a);
             if(GameOverManager.Instance && GameOverManager.Instance.GameOverFlag)break;

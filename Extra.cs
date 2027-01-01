@@ -13,7 +13,7 @@ namespace KLAX {
     readonly Dictionary<int,float> straight=new Dictionary<int,float>();
     readonly HashSet<int> tracked=new HashSet<int>();
     readonly HashSet<int> bank=new HashSet<int>();
-    bool Moving(Incident k){return k==Incident.Rescue||k==Incident.Stadium||k==Incident.Crossing;}
+    bool Moving(Incident k){return k==Incident.Rescue||k==Incident.Stadium||k==Incident.Crossing||k==Incident.Catalina||k==Incident.SantaMonica;}
     void ResetExtra(){
         priority=null;targetId=phase=awards=completedChecks=0;
         gateAt=releaseAt=alertUntil=markBearing=0;
@@ -63,7 +63,7 @@ namespace KLAX {
         if(phase!=1||!priority||priority.state!=Aircraft.State.TouchedDown||
            priority.LandingRunway!=r||Vector2.Distance(priority.transform.position,p)>.15f)return;
         targetId=0;inspect=index;
-        if(clock.Current==Incident.Medical){
+        if(clock.Current==Incident.Medical||clock.Current==Incident.Fuel||clock.Current==Incident.Engine){
             Reward(3);phase=3;clock.EnsureTime(5);releaseAt=Elapsed+5;
         }else{
             // Do not interrupt aircraft already cleared. Block only new arrivals.
@@ -194,7 +194,8 @@ namespace KLAX {
         n.Target=targetId;n.Stage=phase;n.Strip=inspect;
         if(clock.Current==Incident.Preference||clock.Current==Incident.Shore)n.Count=Math.Min(64,awards);
         if(clock.Current==Incident.Quake)n.Count=completedChecks;
-        if(releaseAt>e && (clock.Current==Incident.Wake||clock.Current==Incident.Medical||clock.Current==Incident.Quake))
+        if(clock.Current==Incident.Quake&&phase==3&&completedChecks<2)n.Delay=Mathf.CeilToInt(Mathf.Max(0,gateAt-e));
+        else if(releaseAt>e && (clock.Current==Incident.Wake||clock.Current==Incident.Medical||clock.Current==Incident.Quake))
             n.Delay=Mathf.CeilToInt(releaseAt-e);
         else if(phase==0 && (Moving(clock.Current)||clock.Current==Incident.Quake||clock.Current==Incident.Ocean))
             n.Delay=Mathf.CeilToInt(Mathf.Max(0,(clock.Current==Incident.Ocean?12:9)-e));
@@ -208,6 +209,8 @@ namespace KLAX {
     static Vector2 Route(Incident k,int variant,float t){
         if(variant>=4)t=1-t;
         int lane=variant&3;
+        if(k==Incident.Catalina)return new Vector2(Mathf.Lerp(-2+lane,-6+lane*2,t),Mathf.Lerp(-12,-3,t));
+        if(k==Incident.SantaMonica)return new Vector2(Mathf.Lerp(-11,10,t),3.4f+lane*.55f+1.1f*Mathf.Sin(t*6));
         if(k==Incident.Crossing){
             float x=lane<2?1:-1, offset=(lane%2==0?-1.6f:1.6f);
             return Vector2.Lerp(new Vector2(-6.7f*x+offset,7.1f),new Vector2(6.4f*x+offset,-7.5f),t);
@@ -240,18 +243,19 @@ namespace KLAX {
             Vector2 pos;
             if(guest){
                 var a=remote.Planes.FirstOrDefault(x=>x.Id==n.Target);if(a.Id==0)return;
-                pos=new Vector2(a.X,a.Y);
+                var mapped=Plot(a);pos=cam.ScreenToWorldPoint(new Vector3(mapped.x,Screen.height-mapped.y,0));
             }else{if(!priority)return;pos=priority.transform.position;}
             var center=ScreenPoint(pos);
             DrawZone(pos,36*s*cam.orthographicSize/Screen.height,k==Incident.Evening?Cyan:Color.yellow);
             Fill(new Rect(center.x-30*s,center.y+19*s,60*s,20*s),PanelColor);
-            Fit(new Rect(center.x-30*s,center.y+19*s,60*s,20*s),k==Incident.Wake?"HEAVY":k==Incident.Evening?"PAC":"MED",caption);
+            Fit(new Rect(center.x-30*s,center.y+19*s,60*s,20*s),k==Incident.Wake?"HEAVY":k==Incident.Evening?"PAC":k==Incident.Engine?"ENG":k==Incident.Fuel?"FUEL":k==Incident.Radio?"NORDO":k==Incident.Missed?"GA":"MED",caption);
         }
         if(k==Incident.Shore){
             var gate=ScreenPoint(new Vector2(-2.85f,-2.05f));
             GUI.color=Cyan;Fit(new Rect(gate.x-38*s,gate.y,76*s,22*s),"SHORE",caption);
             GUI.color=Color.white;
         }
+        if(k==Incident.Birds){DrawZone(zone,radius,n.Warn?ClosedInk:Gold);Fit(Centered(ScreenPoint(zone),62*s,20*s),"BIRD",caption);return;}
         if(!Moving(k))return;
         var color=n.Warn?new Color(1,.32f,.18f):k==Incident.Crossing?Cyan:new Color(1,.77f,.24f);
         for(int i=0;i<=40;i++){
@@ -275,7 +279,7 @@ namespace KLAX {
         }
         GUI.matrix=old;
         var label=new Rect(p.x-24*s,p.y+15*s,48*s,18*s);
-        Fill(label,PanelColor);Fit(label,k==Incident.Rescue?"SAR":k==Incident.Crossing?"VFR":"SHOW",caption);
+        Fill(label,PanelColor);Fit(label,k==Incident.Rescue?"SAR":k==Incident.Crossing?"VFR":k==Incident.Catalina?"AVX":k==Incident.SantaMonica?"SMO":"SHOW",caption);
     }
  }
 }

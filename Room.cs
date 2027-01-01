@@ -35,8 +35,8 @@ namespace KLAX {
  }
  public sealed partial class Room : MonoBehaviour {
     const string Map="8C88FE3329F198A916D555E2726760E4486CB37907A0D4E7079502E84987B2F8";
-    const string Release="1.6.2-beta.4";
-    const string Protocol=Release+"-r11";
+    const string Release="1.6.2-beta.5";
+    const string Protocol=Release+"-r13";
     static int Build {get{return SteamApps.GetAppBuildId();}}
     static string Version {get{return Protocol+"/"+Build+"/"+Map;}}
     // The host runs the simulation. Game build IDs are advisory, while the
@@ -94,13 +94,22 @@ namespace KLAX {
         }catch(Exception){return null;}
     }
     internal static void OnScene(string name){
-        if(name=="CreatorPlayer" && instance && instance.starting){instance.starting=false;return;}
+        if(name=="CreatorPlayer" && instance && (instance.starting||instance.playing)){
+            var r=instance;r.starting=false;r.open=false;
+            if(r.host && r.lobby.IsValid() && SteamManager.Initialized)
+                MM.SetLobbyData(r.lobby,"live","1");
+            return;
+        }
         CloseRoom();
         var e=FindObjectOfType<Creator.CreatorManager>();
         if(e){
             var go=new GameObject("KLAX dispatch");DontDestroyOnLoad(go);
             instance=go.AddComponent<Room>();instance.editor=e;
         }
+    }
+    internal static void EndShift(){
+        var r=instance;
+        if(r&&r.playing&&r.host&&r.lobby.IsValid()&&SteamManager.Initialized)MM.SetLobbyData(r.lobby,"live","retry");
     }
     internal static void CloseRoom(){
         if(instance){var o=instance;instance=null;o.Leave();Destroy(o.gameObject);}

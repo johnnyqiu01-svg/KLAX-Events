@@ -40,10 +40,10 @@ namespace KLAX {
     static Track DescribeFix(Waypoint w){return Symbol(w.GetInstanceID(),w.color,(int)w.shapeCode,w.transform.position);}
     static IEnumerable<Waypoint> Waypoints(){
         if(!WaypointManager.Instance)return Enumerable.Empty<Waypoint>();
-        return WaypointManager.Instance.GetAllWaypoints().Where(w=>w&&w.gameObject.activeInHierarchy&&w.Interactable&&!w.Invisible).Take(24);
+        return WaypointManager.Instance.GetAllWaypoints().Where(w=>w&&w.gameObject.activeInHierarchy&&w.Interactable&&!w.Invisible).Take(96);
     }
     static bool WaitingTask(TakeoffTask task){
-        return task && task.isActiveAndEnabled && task.apron && task.apron.isOccupied &&
+        return task && task.isActiveAndEnabled && task.apron && task.apron.Interactable && task.apron.isOccupied &&
                task.apron.takeoffTask==task && !task.isHanging && !task.inCommand &&
                task!=TakeoffTask.CurrentCommandingTakeoffTask;
     }
@@ -68,11 +68,14 @@ namespace KLAX {
         int index=q.Value/2;
         bool start=q.Value%2==0;
         var r=strips[index];
-        if(!r||(start?r.DisableTakeoffStart:r.DisableTakeoffEnd))return 2;
-        if(TakeoffTask.CurrentCommandingTakeoffTask||TakeoffTask.CurrentCommandingTakeoffPoint||
-           TakeoffTask.CurrentCommandingRunway||Aircraft.CurrentCommandingAircraft)return 1;
+        if(!r||(start?r.DisableTakeoffStart:r.DisableTakeoffEnd))return 6;
+        if(TakeoffTask.CurrentCommandingTakeoffTask||Aircraft.CurrentCommandingAircraft||
+           (WaypointPropsManager.Instance&&WaypointPropsManager.Instance.HasPlacingProps))return 1;
+        var hostPoint=TakeoffTask.CurrentCommandingTakeoffPoint;
+        var hostRunway=TakeoffTask.CurrentCommandingRunway;
         var task=FindObjectsOfType<TakeoffTask>().FirstOrDefault(x=>WaitingTask(x)&&x.GetInstanceID()==q.Id);
-        if(!task)return 2;
+        if(!task)return 3;
+        if(UnsafeRelease(r))return 1;
         var point=start?r.TakeoffStart:r.TakeoffEnd;
         if(!point)return 2;
         // The apron can be refilled synchronously before OnPointUp returns.
@@ -83,7 +86,8 @@ namespace KLAX {
         if(created!=null)created.AddListener(confirm);
         var apron=task.apron;
         try{
-            task.inCommand=true;
+            task.OnPointDown();
+            if(!task.inCommand)return 1;
             TakeoffTask.CurrentCommandingTakeoffTask=task;
             TakeoffTask.CurrentCommandingRunway=r;
             TakeoffTask.CurrentCommandingTakeoffPoint=point.gameObject;
@@ -92,8 +96,8 @@ namespace KLAX {
         }finally{
             if(created!=null)created.RemoveListener(confirm);
             if(task)task.inCommand=false;
-            TakeoffTask.CurrentCommandingTakeoffPoint=null;
-            TakeoffTask.CurrentCommandingRunway=null;
+            TakeoffTask.CurrentCommandingTakeoffPoint=hostPoint;
+            TakeoffTask.CurrentCommandingRunway=hostRunway;
             TakeoffTask.CurrentCommandingTakeoffTask=null;
         }
     }
@@ -122,6 +126,8 @@ namespace KLAX {
     }
     Track DescribePlane(Aircraft a){
         var t=Symbol(a.GetInstanceID(),a.color,(int)a.shapeCode,a.transform.position);
+        t.Warning=WarningFor(a);ReadBlink(a,ref t);
+        if(a.state==Aircraft.State.TouchedDown){t.State=6;t.Angle=a.heading;t.Call=a.callsign;return t;}
         t.Call=a.callsign;t.Angle=a.heading;t.State=FlightMode(a);
         // The realism mod also accepts speed presets during the roll.
         if(!t.Selectable)return t;
@@ -165,6 +171,7 @@ namespace KLAX {
         var a=AircraftManager.GetAircraft().FirstOrDefault(v=>v && v.GetInstanceID()==q.Id);
         if(!a)return 2;
         float until;
+        if(SilentFlight(a))return 9;
         if(a.inCommand||a==Aircraft.CurrentCommandingAircraft||
             (orders.TryGetValue(q.Id,out until)&&until>now&&controllers[q.Id]!=p))return 1;
         try{
@@ -178,17 +185,20 @@ namespace KLAX {
                     break;
                 }
                 if(a.LandingRunway)typeof(Aircraft).GetProperty("LandingRunway",Any).SetValue(a,null,null);
+                a.HARWCurWP=null;
                 a.SetFlyHeading(q.Value);
                 if(a.IsHovering)a.IsHovering=false;
                 break;
               case 1:case 7:
                 if(t.State!=1&&t.State!=2)return 2;
-                if(!Approach(a,strips[q.Order==1?q.Value:q.Value/2],q.Order==1?-1:q.Value%2))return 2;
+                if(q.Order==7 && ((Closed()>>q.Value)&1)!=0)return 6;
+                if(!Approach(a,strips[q.Order==1?q.Value:q.Value/2],q.Order==1?-1:q.Value%2))return 7;
                 break;
               case 6:case 9:
                 if((q.Order==9)!=(t.State==2))return 2;
                 var fix=Waypoints().FirstOrDefault(v=>v.GetInstanceID()==q.Value);
-                if(!fix||t.State==3&&t.Alt==1&&fix==Destination(a))return 2;
+                if(!fix)return 3;
+                if(t.State==3&&t.Alt==1&&fix==Destination(a))return 8;
                 if(t.State==5){
                     if(!AfterRoll(a,Mathf.RoundToInt(a.heading),fix))return 2;
                 }else if(!Route(a,fix))return 2;
@@ -246,7 +256,9 @@ namespace KLAX {
             bool start=a.GetClosestRunwayPoint(runway)==(Vector2)runway.PILSStart.position;
             if(end>=0&&start!=(end==0))return false;
             if(start?runway.DisablePILSStart:runway.DisablePILSEnd)return false;
-            a.TrySetupLanding(runway,true);
+            var old=Aircraft.CurrentCommandingRunway;
+            try{Aircraft.CurrentCommandingRunway=runway;a.TrySetupLanding(runway,true);}
+            finally{Aircraft.CurrentCommandingRunway=old;}
             return a.LandingRunway==runway;
         }finally{mouse.SetValue(a,prev);}
     }

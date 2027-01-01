@@ -138,10 +138,10 @@ namespace KLAX {
             Fit(box,call,caption);GUI.color=Color.white;
     }
     static readonly Color Gold=new Color(1,.77f,.34f);
-    static readonly string[] results={"Accepted","Busy","Declined","Expired","Paused","No reply"};
+    static readonly string[] results={"Accepted","Busy","Declined","Expired","Paused","No reply","Declined","Landing","Climb first","Declined","Busy","Expired"};
     string OrderStatus(){
         if(buffered.Count>0&&awaiting==0)return Ui.T("Waiting");
-        if(Time.realtimeSinceStartup<feedbackUntil)return feedbackCall+"   /   "+Ui.T(awaiting!=0?"Waiting":results[feedback]);
+        if(Time.realtimeSinceStartup<feedbackUntil)return feedbackCall+"   /   "+(awaiting!=0?Ui.T("Waiting"):feedback==6?Local(words[14]):feedback==7?Ui.T("Landing")+" ×":feedback==9?"NORDO":Ui.T(results[feedback]));
         if(selectedPlane==0)return Ui.T("Select a flight");
         var plane=Array.Find(remote.Planes,t=>t.Id==selectedPlane);
         return plane.Call+(plane.State==5?"   /   "+Ui.T("After takeoff"):plane.State==4?"   /   "+Ui.T("Takeoff"):plane.State==2?"   /   "+Ui.T("Landing"):"");
@@ -190,24 +190,27 @@ namespace KLAX {
     }
     static float ScopeScale {get{return Mathf.Clamp(Mathf.Min(Screen.height/900f,Screen.width/1440f),.8f,4f);}}
     void OnGUI(){
-        if(!level||failed||!cam||level.ShowingPauseMenu||level.ShowingOptions||(!guest && clock==null))return;
+        if(failed){DrawFinal();return;}
+        if(!level||!cam||level.ShowingPauseMenu||level.ShowingOptions||(!guest && clock==null))return;
         float s=ScopeScale;
         var prev=GUI.color;
         try{
             Fonts(s);
             if(guest||mode=="host")ClearMargins();
             if(Room.Visible){dragId=0;return;}
+            if(DrawPanel(s))return;
+            deckStops=0;
             if(guest||mode=="host"||networkError)DrawStation(s);
             if(guest&&!Connected)return;
             var n=guest?remote.Alert:LocalNotice();
-            DrawExit(s,n);
+            SharedHud(s,n);DrawExit(s,n);
             if(n.Points>0){
                 var score=new Rect(8*s,Screen.height-40*s,82*s,26*s);
                 Fill(score,PanelColor);Fit(score,"KLAX +"+n.Points,caption);
             }
             if(n.Kind==-2||guest&&n.Kind<0)return;
             DrawBanner(s,n);
-            if(n.Kind==2 && n.Stage>0)DrawFormation(s);
+            if((n.Kind==2||n.Kind==18) && n.Stage>0)DrawFormation(s);
             if(n.Kind>=6)DrawSpecial(s,n);
             if(n.Kind==3 && radius>0){
                 DrawZone(zone,radius,hazardWarning?new Color(1,.32f,.18f):new Color(1,.63f,.11f));

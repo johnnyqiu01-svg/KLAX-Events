@@ -29,11 +29,13 @@ namespace KLAX {
   }
   internal static string Timer(int t){return (t/60).ToString("00")+":"+(t%60).ToString("00");}
   internal static string Heading(string[] w,Notice n){
+    if(n.Kind>=16)return Locale5.Raw(n.Kind-16)+"     "+Timer(n.Seconds);
     return n.Kind<0?"KLAX   /   "+w[6]:w[n.Kind>=6?n.Kind+26:n.Kind]+"     "+Timer(n.Seconds);
   }
   internal static string Hint(string[] w,Notice n,bool guest){
     if(n.Kind<0)return guest?w[23]:w[7];
     if(n.Warn)return w[8];
+    if(n.Kind>=16)return Locale5.Brief(n,w);
     string cue=w[(n.Kind>=6?36:26)+n.Kind];
     string wait=n.Delay>0?"   T-"+Timer(n.Delay):"";
     string strip=SectorNames[n.Strip];

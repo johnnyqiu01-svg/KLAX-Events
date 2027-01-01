@@ -62,10 +62,13 @@ namespace KLAX {
         if(point.x<0||point.y<0||point.x>Screen.width||point.y>Screen.height||
            (controls&&controls.Contains(point)))return;
         int id=selectedPlane!=0?selectedPlane:hoverId;
-        if(id==0)return;
+        if(id!=0){
+            var input=Array.Find(remote.Planes,x=>x.Id==id);
+            if(input.Selectable&&input.State!=4)ApplyFlightKeys(input,FlightMask());
+        }
+        id=PreviewTarget;if(id==0)return;
         var t=Array.Find(remote.Planes,x=>x.Id==id);
         if(!t.Selectable||t.State==4)return;
-        ApplyFlightKeys(t,FlightMask());
         if(link==null||!Connected||dragId!=0||t.State==5||askedSeq==remote.Seq||Time.realtimeSinceStartup<nextQuery)return;
         askedSeq=remote.Seq;nextQuery=Time.realtimeSinceStartup+.32f;
         link.Send(Wire.Preview(remote.Shift,askedSeq,t.Id,null));
@@ -104,7 +107,7 @@ namespace KLAX {
         if(guest){
             if(!Connected)return;
             int id=Wire.PreviewID(b,remote.Shift,remote.Seq,lastPreview,true,out stamp,out xy);
-            if(id==0||id!=(selectedPlane!=0?selectedPlane:hoverId))return;
+            if(id==0||id!=PreviewTarget)return;
             lastPreview=stamp;path=xy;previewId=id;previewUntil=Time.realtimeSinceStartup+.85f;
         }else if(peer.Active&&Running&&link!=null&&Time.realtimeSinceStartup>=peer.NextPreview){
             int id=Wire.PreviewID(b,shift,serial,peer.LastPreview,false,out stamp,out xy);

@@ -6,10 +6,10 @@ using BepInEx;
 using UnityEngine;
 
 namespace KLAX {
- [BepInPlugin("local.klax.events","KLAX Events","1.6.2.4")]
+ [BepInPlugin("local.klax.events","KLAX Events","1.6.2.5")]
  public sealed class Plugin : BaseUnityPlugin {
     void Awake(){
-        Sector.Logger=Logger;
+        Sector.Logger=Logger; Sector.Configure(Config);
         Sector.exitAlerts=Config.Bind("Alerts","LowDeparture",true,"Show a brief reminder for a low departure nearing its exit in Realistic mode.").Value;
         Sector.firstMin=Config.Bind("Events","FirstMin",45,"Minimum seconds of active play before the first event (5 to 3600).").Value;
         Sector.firstMax=Config.Bind("Events","FirstMax",75,"Maximum seconds of active play before the first event.").Value;
@@ -61,7 +61,7 @@ namespace KLAX {
         if(controls)Destroy(controls.gameObject);
         controls=null;
         StopStation();points=0;
-        Restore();
+        Restore(); ShutdownFive();
         level=null; strips=null; clock=null; cam=null; failed=fullView=false;
         choosingPair=null;upgraded=null;wasChoosing=false;
     }
@@ -86,7 +86,7 @@ namespace KLAX {
         cam.orthographicSize=Mathf.Max(cam.orthographicSize,level.initialCameraOrthographicSize);
         Logger.LogInfo("Camera "+cam.orthographicSize+" to "+cameraLimit);
         foreach(var r in strips) Logger.LogInfo("Runway "+r.nominalHeading+r.LeftRright+" at "+r.transform.position+" starts "+r.PILSStart.position+" / "+r.TakeoffStart.transform.position);
-        StartStation();
+        StartStation();InitFive();
         if(guest)return;
         clock=new Dispatch(Environment.TickCount,firstMin,firstMax,restMin,restMax);
         Logger.LogInfo("First event in "+clock.Remaining+" seconds of active play.");
@@ -155,12 +155,13 @@ namespace KLAX {
             if(!level || failed || !level.isActiveAndEnabled) return;
             if(clock!=null && !(GameOverManager.Instance && GameOverManager.Instance.GameOverFlag))CheckPairClock();
             if(GameOverManager.Instance && GameOverManager.Instance.GameOverFlag) {
-                Room.CloseRoom(); CloseLink(); Restore(); failed=true; return;
+                Room.EndShift(); ShowFinal(); CloseLink(); Restore(); RestoreWind(); failed=true; return;
             }
             if(clock==null && !guest) { Attach(); return; }
             // A tween may run before Update. Cap the outgoing radar view too.
             ClampView();
             if(guest||mode=="host")StationUpdate();
+            FiveUpdate();
             if(guest)return;
             if(level.ShowingPauseMenu || level.ShowingOptions)return;
             if(!Room.Visible && Input.GetKeyDown(KeyCode.F8)) Expand();
@@ -170,9 +171,9 @@ namespace KLAX {
             float seconds=Time.deltaTime/Mathf.Max(.01f,Constants.NormalSpeedTimeScale);
             CheckExitAltitude(seconds);
             intro-=Time.unscaledDeltaTime;
-            if(clock.Due(seconds)){
+            if(AdvanceClock(seconds)){
                 if(clock.Active) Finish();
-                else { clock.Begin(); StartIncident(); }
+                else if(NextEvent()) StartIncident();
             }
             if(clock.Active) Tick();
         }catch(Exception error){
@@ -182,7 +183,7 @@ namespace KLAX {
     }
     // The stock airspace card also raises the inbound growth ceiling.
     // Clamp after its tween so repeated upgrades cannot expose the map edge.
-    void LateUpdate(){ClampView();UpdateControls();}
+    void LateUpdate(){ClampView();UpdateControls();if(clock!=null&&!failed)CleanLines();}
     void ClampView(){
         if(failed||clock==null||guest||!level||!cam||cameraLimit<=0)return;
         if(level.MaximumCameraSizeByInbound>cameraLimit)level.MaximumCameraSizeByInbound=cameraLimit;
@@ -213,7 +214,7 @@ namespace KLAX {
     }
     void Finish(){
         Logger.LogInfo("End "+clock.Current+" flights "+generated);
-        Restore();clock.End();
+        Restore();clock.End();ScheduleBreak();SyncWind(false);
         Logger.LogInfo("Next event in "+clock.Remaining+" seconds of active play.");
     }
     // MiniRealisticAirways can independently reject an eastbound departure.
@@ -230,6 +231,7 @@ namespace KLAX {
         bearing.SetValue(windSock,direction);
     }
     void BeginWind(){
+        SyncWind(true);
         var real=AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a=>a.GetType("MiniRealisticAirways.Plugin")!=null);
         if(real==null)return;
         var sock=real.GetType("MiniRealisticAirways.Plugin").GetField("windsock_",Any);
@@ -268,11 +270,12 @@ namespace KLAX {
     }
     void StartIncident(){
         intro=0;
+        if((int)clock.Current>=16){StartSpecial();return;}
         if((int)clock.Current>=6){BeginExtra();return;}
         switch(clock.Current){
             case Incident.Winds: detail="Prepare for ocean-side approaches";break;
             case Incident.Fog: detail="Fog bank inbound   /   Plan inner arrivals";break;
-            case Incident.Presidential: StartFormation();break;
+            case Incident.Presidential: if(!Busy(strips[0]))StartFormation();else {Finish();return;}break;
             case Incident.Wildfire:
                 zone=fireSites[clock.Variant];radius=1.05f;
                 detail="Keep clear of fire   /   Recover the tankers";break;
@@ -295,6 +298,10 @@ namespace KLAX {
         if(elapsed<10){
             string cue=clock.Current==Incident.Winds?"Eastbound only":clock.Current==Incident.Fog?"Inner arrivals only":"Close "+StripNames[inspect];
             detail=cue+" in "+Mathf.CeilToInt(10-elapsed)+" s";return;
+        }
+        if((clock.Current==Incident.Winds || clock.Current==Incident.Fog) &&
+           strips.Where((r,i)=>clock.Current==Incident.Winds||i==0||i==3).Any(Busy)){
+            if(clock.Remaining<25)Finish();return;
         }
         if(clock.Current==Incident.Inspection && Busy(strips[inspect])){
             detail="Waiting for "+StripNames[inspect]+" to clear";
@@ -348,6 +355,7 @@ namespace KLAX {
     }
     void Tick(){
         float elapsed=clock.Duration-clock.Remaining;
+        if((int)clock.Current>=16){SpecialTick(elapsed);return;}
         if((int)clock.Current>=6){Extra(elapsed);return;}
         switch(clock.Current){
             case Incident.Presidential: Formation(elapsed);return;
