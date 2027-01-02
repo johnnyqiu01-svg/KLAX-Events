@@ -6,7 +6,7 @@ using BepInEx;
 using UnityEngine;
 
 namespace KLAX {
- [BepInPlugin("local.klax.events","KLAX Events","1.6.2.5")]
+ [BepInPlugin("local.klax.events","KLAX Events","1.6.2.6")]
  public sealed class Plugin : BaseUnityPlugin {
     void Awake(){
         Sector.Logger=Logger; Sector.Configure(Config);
@@ -27,10 +27,11 @@ namespace KLAX {
     internal static bool exitAlerts;
     internal static int firstMin,firstMax,restMin,restMax;
     internal static void Load(UnityEngine.SceneManagement.Scene scene,UnityEngine.SceneManagement.LoadSceneMode mode){
+        if(scene.name!="CreatorPlayer")ReleaseSymbols();
         Room.OnScene(scene.name);
         var target=FindObjectOfType<Level03Manager>();
         if(target && !target.GetComponent<Sector>()){
-            Logger.LogInfo("Custom map scene ready.");
+            if(Tracing)TraceInfo("Custom map scene ready.");
             target.gameObject.AddComponent<Sector>();
         }
     }
@@ -55,8 +56,10 @@ namespace KLAX {
         new Vector2(.5925f,-.3948f),new Vector2(.6375f,-.8836f)
     };
     const BindingFlags Any=BindingFlags.Instance|BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public;
+    void Awake(){useGUILayout=false;}
     void OnDisable(){ ResetScene(); }
     void ResetScene(){
+        StopSix();
         lowExit=null;nextExitCheck=0;
         if(controls)Destroy(controls.gameObject);
         controls=null;
@@ -76,7 +79,7 @@ namespace KLAX {
         if(!cam || !cam.orthographic) return;
         var bounds=level.BGImage.bounds;
         float fit=Mathf.Min(bounds.extents.x/cam.aspect,bounds.extents.y);
-        Logger.LogInfo("KLAX matched. Background "+bounds.size+" camera "+cam.orthographicSize+" fit "+fit);
+        if(Tracing)TraceInfo("KLAX matched. Background "+bounds.size+" camera "+cam.orthographicSize+" fit "+fit);
         if(fit<11.45f){ failed=true; Logger.LogWarning("Expanded background required."); return; }
         strips=ordered;
         cameraLimit=Mathf.Min(requestedMax,fit-.02f);
@@ -84,12 +87,13 @@ namespace KLAX {
         level.MaximumCameraSizeByInbound=cameraLimit;
         level.initialCameraOrthographicSize=Mathf.Min(startSize,cameraLimit);
         cam.orthographicSize=Mathf.Max(cam.orthographicSize,level.initialCameraOrthographicSize);
-        Logger.LogInfo("Camera "+cam.orthographicSize+" to "+cameraLimit);
-        foreach(var r in strips) Logger.LogInfo("Runway "+r.nominalHeading+r.LeftRright+" at "+r.transform.position+" starts "+r.PILSStart.position+" / "+r.TakeoffStart.transform.position);
-        StartStation();InitFive();
+        if(Tracing)TraceInfo("Camera "+cam.orthographicSize+" to "+cameraLimit);
+        foreach(var r in strips) if(Tracing)TraceInfo("Runway "+r.nominalHeading+r.LeftRright+" at "+r.transform.position+" starts "+r.PILSStart.position+" / "+r.TakeoffStart.transform.position);
+        StartStation();InitFive();InitSix();
+        StartCoroutine(WarmRadar());
         if(guest)return;
         clock=new Dispatch(Environment.TickCount,firstMin,firstMax,restMin,restMax);
-        Logger.LogInfo("First event in "+clock.Remaining+" seconds of active play.");
+        if(Tracing)TraceInfo("First event in "+clock.Remaining+" seconds of active play.");
         intro=12;
         try { LinkPairs(); } catch(Exception e){ Logger.LogWarning("Parallel approach service unavailable: "+e); }
     }
@@ -112,7 +116,7 @@ namespace KLAX {
             pairs.SetValue(Activator.CreateInstance(spec,Any,null,new object[]{a.nominalHeading,a.LeftRright,b.nominalHeading,b.LeftRright},null),i);
         }
         manager.GetMethod("InitializePairs",Any).Invoke(service,new object[]{"KLAX",pairs});
-        Logger.LogInfo("Parallel pairs "+manager.GetProperty("PairCount",Any).GetValue(service,null));
+        if(Tracing)TraceInfo("Parallel pairs "+manager.GetProperty("PairCount",Any).GetValue(service,null));
         var getter=manager.GetProperty("IsSelecting",Any).GetGetMethod(true);
         choosingPair=(Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>),getter.IsStatic?null:service,getter);
         // Observe the two installed runway pairs. No guest-side upgrade is applied.
@@ -121,10 +125,12 @@ namespace KLAX {
         var runway=type.GetProperty("RunwayA",Any);
         var state=type.GetProperty("UpgradeState",Any);
         if(runway==null||state==null)return;
-        var installed=FindObjectsOfType(type);
+        var installed=FindObjectsOfType(type);pairObjects=installed;
+        var test=manager.GetMethod("AreInParallelApproach",Any);
+        if(test!=null&&test.IsStatic)parallelTest=(Func<Aircraft,Aircraft,bool>)Delegate.CreateDelegate(typeof(Func<Aircraft,Aircraft,bool>),test);
         upgraded=delegate{
             int mask=0;
-            foreach(var pair in installed)if(pair&&state.GetValue(pair,null).ToString()=="Upgraded"){
+            foreach(var pair in installed)if(pair&&Convert.ToInt32(state.GetValue(pair,null))==2){
                 int i=Array.IndexOf(strips,runway.GetValue(pair,null) as Runway);
                 if(i>=0&&i<4)mask|=1<<(i/2);
             }
@@ -138,12 +144,12 @@ namespace KLAX {
         wasChoosing=selecting;
         // The MOD branch stops the clock for runway selection, but the custom
         // scene lacks the campaign callback that resumes after that choice.
-        if(!finished || Time.timeScale>0 || level.ShowingPauseMenu || level.ShowingOptions)return;
+        if(ReportPaused||!finished || Time.timeScale>0 || level.ShowingPauseMenu || level.ShowingOptions)return;
         var tm=TimeManager.Instance;
         if(!tm || tm.Paused || !tm.Focusd || tm.IsManualTimeControlBlocked())return;
         if(!UpgradeManager.Instance || !UpgradeManager.Instance.UpgradeComplete || UpgradeManager.Instance.HasShowingUpgradePanel)return;
         tm.Resume(false);
-        Logger.LogInfo("Parallel selection finished, restored clock "+Time.timeScale);
+        if(Tracing)TraceInfo("Parallel selection finished, restored clock "+Time.timeScale);
     }
     void Update(){
         try{
@@ -155,12 +161,14 @@ namespace KLAX {
             if(!level || failed || !level.isActiveAndEnabled) return;
             if(clock!=null && !(GameOverManager.Instance && GameOverManager.Instance.GameOverFlag))CheckPairClock();
             if(GameOverManager.Instance && GameOverManager.Instance.GameOverFlag) {
-                Room.EndShift(); ShowFinal(); CloseLink(); Restore(); RestoreWind(); failed=true; return;
+                StopSix();Room.EndShift(); ShowFinal(); CloseLink(); Restore(); RestoreWind(); failed=true; return;
             }
             if(clock==null && !guest) { Attach(); return; }
             // A tween may run before Update. Cap the outgoing radar view too.
             ClampView();
             if(guest||mode=="host")StationUpdate();
+            SixUpdate();
+            if(ReportPaused)return;
             FiveUpdate();
             if(guest)return;
             if(level.ShowingPauseMenu || level.ShowingOptions)return;
@@ -178,12 +186,12 @@ namespace KLAX {
             if(clock.Active) Tick();
         }catch(Exception error){
             Logger.LogError(error);
-            CloseLink();Restore();failed=true;
+            StopSix();CloseLink();Restore();failed=true;
         }
     }
     // The stock airspace card also raises the inbound growth ceiling.
     // Clamp after its tween so repeated upgrades cannot expose the map edge.
-    void LateUpdate(){ClampView();UpdateControls();if(clock!=null&&!failed)CleanLines();}
+    void LateUpdate(){ClampView();UpdateControls();if(ReportPaused&&!guest)PauseReports();}
     void ClampView(){
         if(failed||clock==null||guest||!level||!cam||cameraLimit<=0)return;
         if(level.MaximumCameraSizeByInbound>cameraLimit)level.MaximumCameraSizeByInbound=cameraLimit;
@@ -193,7 +201,7 @@ namespace KLAX {
     void Expand(){
         fullView=true;
         cam.orthographicSize=cameraLimit;
-        Logger.LogInfo("Expanded camera "+cam.orthographicSize);
+        if(Tracing)TraceInfo("Expanded camera "+cam.orthographicSize);
     }
     void Change(Runway r,bool landStart,bool landEnd,bool takeStart,bool takeEnd){
         bool ls=r.DisablePILSStart,le=r.DisablePILSEnd,ts=r.DisableTakeoffStart,te=r.DisableTakeoffEnd;
@@ -213,9 +221,10 @@ namespace KLAX {
         undo.Clear(); inside.Clear(); radius=0;entered.Clear();hazardWarning=changed=false;generated=0;nextFlight=0;
     }
     void Finish(){
-        Logger.LogInfo("End "+clock.Current+" flights "+generated);
+        EndSix();
+        if(Tracing)TraceInfo("End "+clock.Current+" flights "+generated);
         Restore();clock.End();ScheduleBreak();SyncWind(false);
-        Logger.LogInfo("Next event in "+clock.Remaining+" seconds of active play.");
+        if(Tracing)TraceInfo("Next event in "+clock.Remaining+" seconds of active play.");
     }
     // MiniRealisticAirways can independently reject an eastbound departure.
     // Apply a temporary offset to the live windsock while preserving natural drift.
@@ -246,10 +255,10 @@ namespace KLAX {
             float value=Mathf.Repeat((float)bearing.GetValue(windSock)-offset,360);
             bearing.SetValue(windSock,value);
             windSock=null;bearing=null;offset=0;
-            Logger.LogInfo("Restored wind "+value);
+            if(Tracing)TraceInfo("Restored wind "+value);
         });
         AlignWind();
-        Logger.LogInfo("Wind aligned for "+clock.Current+".");
+        if(Tracing)TraceInfo("Wind aligned for "+clock.Current+".");
     }
     static readonly string[] StripNames={"24R / 06L","24L / 06R","25R / 07L","25L / 07R"};
     bool Busy(Runway r){
@@ -269,7 +278,7 @@ namespace KLAX {
         return false;
     }
     void StartIncident(){
-        intro=0;
+        BeginSix();intro=0;
         if((int)clock.Current>=16){StartSpecial();return;}
         if((int)clock.Current>=6){BeginExtra();return;}
         switch(clock.Current){
@@ -288,7 +297,7 @@ namespace KLAX {
                 detail="Clear "+StripNames[inspect]+" for inspection";break;
             default:detail="Up to four Pacific arrivals   /   Space approaches";break;
         }
-        Logger.LogInfo("Begin "+clock.Current+" for "+clock.Duration+"s. "+detail+" variant="+clock.Variant);
+        if(Tracing)TraceInfo("Begin "+clock.Current+" for "+clock.Duration+"s. "+detail+" variant="+clock.Variant);
     }
     static readonly Vector2[] fireSites={new Vector2(-7.3f,4.65f),new Vector2(-5.4f,4.72f),
         new Vector2(-9.25f,4.88f),new Vector2(-3.28f,5.7f)};
@@ -305,7 +314,7 @@ namespace KLAX {
         }
         if(clock.Current==Incident.Inspection && Busy(strips[inspect])){
             detail="Waiting for "+StripNames[inspect]+" to clear";
-            if(clock.Remaining<15){Logger.LogInfo("Inspection deferred for traffic");Finish();}
+            if(clock.Remaining<15){if(Tracing)TraceInfo("Inspection deferred for traffic");Finish();}
             return;
         }
         changed=true;
@@ -326,7 +335,7 @@ namespace KLAX {
                 Change(strips[inspect],true,true,true,true);
                 detail=StripNames[inspect]+" closed for inspection";break;
         }
-        Logger.LogInfo("Restriction active "+detail);
+        if(Tracing)TraceInfo("Restriction active "+detail);
     }
     Aircraft Spawn(int side,float y,string call){
         var mgr=AircraftManager.Instance;
@@ -343,7 +352,7 @@ namespace KLAX {
             StartCoroutine(Identify(plane,call));
         }
         generated++;
-        Logger.LogInfo("Added "+plane.callsign+" at "+pos+" heading "+heading);
+        if(Tracing)TraceInfo("Added "+plane.callsign+" at "+pos+" heading "+heading);
         return plane;
     }
     System.Collections.IEnumerator Identify(Aircraft plane,string call){
@@ -351,7 +360,7 @@ namespace KLAX {
         if(!plane || !plane.callsignText)yield break;
         plane.callsign=call;
         plane.ShowCallSign(true);
-        Logger.LogInfo("Identified "+plane.callsign);
+        if(Tracing)TraceInfo("Identified "+plane.callsign);
     }
     void Tick(){
         float elapsed=clock.Duration-clock.Remaining;

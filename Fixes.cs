@@ -28,11 +28,23 @@ namespace KLAX {
         var m=WaypointPropsManager.Instance;
         return m&&m.HasPlacingProps&&m.currentPlacingWaypoint==w;
     }
-    static FixInfo ReadPoint(Waypoint w){
+    static readonly System.Reflection.FieldInfo landingStrip=typeof(WaypointAutoLanding).GetField("_targetRunway",Any),
+        landingThreshold=typeof(WaypointAutoLanding).GetField("_landingStartPoint",Any);
+    FixInfo ReadPoint(Waypoint w){
         var p=w as PlaceableWaypoint;var h=w as WaypointAutoHover;
         var a=Module(w,fixAlt);var b=Module(w,fixSpeed);var n=Module(w,fixName);
         var f=new FixInfo{Id=w.GetInstanceID(),Pos=w.transform.position,Kind=h?2:w is WaypointAutoHeading?1:p?3:0,
           Name=SafeName(n?(string)fixName.GetField("text",Any).GetValue(n):w.Name),Pending=PendingFix(w)};
+        if(w is WaypointAutoLanding){
+            f.Kind=4;
+            var r=landingStrip==null?null:landingStrip.GetValue(w) as Runway;
+            int i=r?Array.IndexOf(strips,r):-1;
+            if(i>=0&&landingThreshold!=null){
+                Vector2 dest=(Vector3)landingThreshold.GetValue(w);
+                f.Next=1+i*2+(Vector2.Distance(dest,r.PILSStart.position)<=Vector2.Distance(dest,r.PILSEnd.position)?0:1);
+            }
+            return f;
+        }
         if(a)f.Alt=Step(fixAlt.GetProperty("altitude_",Any).GetValue(a,null));
         if(b)f.Speed=Step(fixSpeed.GetField("speed_",Any).GetValue(b));
         if(h){f.Heading=h.ClockWise?1:0;f.Count=h.HoveringAircraft.Count+h.PresignAircraft.Count;}
@@ -41,6 +53,11 @@ namespace KLAX {
             if(p.HasNextHop()&&p.GetNextHop())f.Next=p.GetNextHop().GetInstanceID();
         }
         return f;
+    }
+    static bool SameMeta(byte[] a,byte[] b){
+        if(a.Length!=b.Length)return false;
+        for(int i=17;i<a.Length;i++)if(a[i]!=b[i])return false;
+        return true;
     }
     void PublishFixes(){
         if(Time.unscaledTime<nextMeta)return;
@@ -55,7 +72,7 @@ namespace KLAX {
                 var name=Encoding.UTF8.GetBytes(f.Name);w.Write((byte)name.Length);w.Write(name);
             }
         });
-        if(lastMeta!=null&&serial-lastMetaSeq<20&&lastMeta.Skip(17).SequenceEqual(packet.Skip(17)))return;
+        if(lastMeta!=null&&serial-lastMetaSeq<20&&SameMeta(lastMeta,packet))return;
         lastMeta=packet;lastMetaSeq=serial;if(link!=null)link.Send(packet,true);
     }
     void ReadFixes(BinaryReader r,int seq){
@@ -65,7 +82,7 @@ namespace KLAX {
         for(int i=0;i<count;i++){
             var f=new FixInfo{Id=r.ReadInt32(),Kind=r.ReadByte(),Pos=new Vector2(r.ReadSingle(),r.ReadSingle()),Pending=r.ReadBoolean(),
                 Alt=r.ReadByte(),Speed=r.ReadByte(),Next=r.ReadInt32(),Heading=r.ReadInt16(),Count=r.ReadByte()};
-            int size=r.ReadByte();if(size>20||f.Id==0||f.Kind>3||!(f.Pos.sqrMagnitude<65536)||f.Speed>3||f.Alt>3)return;
+            int size=r.ReadByte();if(size>20||f.Id==0||f.Kind>4||f.Kind==4&&(f.Next<0||f.Next>8)||!(f.Pos.sqrMagnitude<65536)||f.Speed>3||f.Alt>3)return;
             f.Name=SafeName(Encoding.UTF8.GetString(r.ReadBytes(size)));incoming.Add(f);
         }
         lastMetaSeq=seq;details.Clear();foreach(var f in incoming)details[f.Id]=f;
@@ -101,6 +118,7 @@ namespace KLAX {
         bool pending=PendingFix(w);
         if((!p&&!h&&! (w is PlaceableWaypoint))||(!pending&&(!Running||!w.Interactable||w.Invisible)))return false;
         if(pending&&(op!=1||!p&&!h))return false;
+        if((op==2||op==3)&&w is WaypointAutoLanding)return false;
         if(op==2||op==3)return ChangeLevel(Module(w,op==2?fixAlt:fixSpeed),op==2,value);
         if(op==4){
             var n=Module(w,fixName);if(!n||(bool)fixName.GetField("active",Any).GetValue(n))return false;
@@ -148,6 +166,13 @@ namespace KLAX {
             if(f.Pending)continue;
             Vector2 at=ScreenPoint(f.Pos);
             string label=f.Name;
+            if(f.Kind==4&&f.Next>0){
+                var path=EndPoint(f.Next-1,false)-at;
+                float len=path.magnitude;
+                var unit=path.normalized;
+                for(float j=10*s;j<len-4*s;j+=12*s)
+                    Stroke(at+unit*j,at+unit*Mathf.Min(len-2*s,j+6*s),Mathf.Max(1.5f,1.45f*s),new Color(1,1,1,.65f));
+            }
             if(f.Kind==2)label+=(f.Heading!=0?" CW ":" CCW ")+f.Count;
             if(f.Kind==1||f.Kind==3){
                 var direction=f.Heading*Mathf.Deg2Rad;
@@ -160,6 +185,7 @@ namespace KLAX {
                 }
             }
             if(label!="")Fit(Centered(at-Vector2.up*17*s,92*s,16*s),label,caption);
+            if(f.Kind==4)continue;
             LevelTicks(new Track{Alt=f.Alt,Speed=f.Speed},at,s);
             if(Vector2.Distance(Event.current.mousePosition,at)<18*s){
                 string info=label+"   ALT "+(f.Alt>0?f.Alt.ToString():"–")+"   SPD "+(f.Speed>0?f.Speed.ToString():"–");

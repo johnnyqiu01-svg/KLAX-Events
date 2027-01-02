@@ -31,11 +31,13 @@ namespace KLAX {
     }
     void ResetAlarms(){hazardSent=false;blinking.Clear();heardNumber=soundNumber=0;nextBell=0;}
     static void SendCall(object[] __args){
-        var s=currentSector;if(!OurSector(s)||s.link==null||s.link.Count==0||__args.Length!=6)return;
+        var s=currentSector;if(!OurSector(s)||__args.Length!=6)return;
         string path=__args[0] as string;if(path==null)return;
         int cut=path.LastIndexOf("/Random_",StringComparison.Ordinal);byte variant;
         if(cut<0||!byte.TryParse(path.Substring(cut+8),out variant))return;
         int k=Array.IndexOf(warnings,path.Substring(0,cut));if(k<0)return;
+        if(k==3)s.Record("cannot land request id="+(s.alarmFrame==Time.frameCount?s.alarmFlight:0));
+        if(s.link==null||s.link.Count==0)return;
         s.SendAlarm(k,variant,Convert.ToByte(__args[2]),(float)__args[3],(bool)__args[4],(bool)__args[5]);
     }
     static void SendCaution(){
@@ -43,7 +45,14 @@ namespace KLAX {
     }
     void SendAlarm(int kind,byte variant,byte voice,float wait,bool a,bool b){
         if(serial<1||link==null||link.Count==0)return;
-        try{link.Send(AlarmPacket(shift,serial,++soundNumber,kind,variant,voice,wait,a,b),true);}
+        try{
+            var packet=AlarmPacket(shift,serial,++soundNumber,kind,variant,voice,wait,a,b);
+            if(kind==3&&alarmFrame==Time.frameCount){
+                Array.Resize(ref packet,34);
+                Buffer.BlockCopy(BitConverter.GetBytes(alarmFlight),0,packet,30,4);
+            }
+            link.Send(packet,true);
+        }
         catch(Exception ex){Logger.LogWarning("Alarm relay unavailable "+ex.Message);}
     }
     static byte[] AlarmPacket(long session,int seq,int number,int kind,byte variant,byte voice,float wait,bool a,bool b){
@@ -54,6 +63,11 @@ namespace KLAX {
         float wait=r.ReadSingle();bool a=r.ReadBoolean(),b=r.ReadBoolean();
         if(n<=heardNumber||k>11||v>32||voice>3||!(wait>=0&&wait<=15)||!FreshRadar||remote.Paused)return;
         heardNumber=n;
+        if(k==3){
+            int id=r.BaseStream.Length==34?r.ReadInt32():0;
+            Record("cannot land received id="+id+" seq="+remote.Seq);
+            if(id!=0&&!NewAlert(~id,1.5f))return;
+        }
         if(k==11){Bell();return;}
         var am=AudioManager.instance;
         if(!am||callout==null)return;
@@ -76,7 +90,6 @@ namespace KLAX {
     }
 
     void FillSignals(Frame f){
-        TrafficPicture(AircraftManager.GetAircraft());
         f.Held=heldStrips;f.Final=approachStrips;f.Occupied=occupiedStrips;f.Alerts=soundNumber;
     }
     void ReadBlink(Aircraft a,ref Track t){

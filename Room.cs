@@ -35,8 +35,8 @@ namespace KLAX {
  }
  public sealed partial class Room : MonoBehaviour {
     const string Map="8C88FE3329F198A916D555E2726760E4486CB37907A0D4E7079502E84987B2F8";
-    const string Release="1.6.2-beta.5";
-    const string Protocol=Release+"-r13";
+    const string Release="1.6.2-beta.6";
+    const string Protocol=Release+"-r18";
     static int Build {get{return SteamApps.GetAppBuildId();}}
     static string Version {get{return Protocol+"/"+Build+"/"+Map;}}
     // The host runs the simulation. Game build IDs are advisory, while the
@@ -65,6 +65,8 @@ namespace KLAX {
     bool missingInfo;
     void ResetDetails(){comparison=null;missingInfo=false;localHash=null;}
     static Room instance;
+    internal static string SessionCode {get{return instance?instance.sessionCode:"local";}}
+    string sessionCode="local";
     internal static bool Visible {get{return instance && instance.open;}}
     internal static string Mode {get{return !instance||!instance.playing?"solo":instance.host?"host":"guest";}}
     internal static string Peers {get{return instance?instance.roster:"";}}
@@ -115,6 +117,7 @@ namespace KLAX {
         if(instance){var o=instance;instance=null;o.Leave();Destroy(o.gameObject);}
     }
     void OnApplicationQuit(){Leave();}
+    void Awake(){useGUILayout=false;}
     void OnDestroy(){Leave();if(instance==this)instance=null;}
     void Leave(){
         if(created!=null){created.Dispose();created=null;}
@@ -130,26 +133,40 @@ namespace KLAX {
     bool CanSolo(){return !open&&!starting&&!playing&&pending==0&&!lobby.IsValid()&&Blank();}
     void Solo(bool play){
         if(!CanSolo())return;
+        if(!Sector.Decided){consentAction=play?1:2;open=true;return;}
         if(!File.Exists(FileName)){status="KLAX.cm1 missing. Extract the ZIP in the game folder.";open=true;return;}
         editor._Load(FileName);
         if(String.IsNullOrEmpty(editor.MapName.text)){status="Map load failed";open=true;return;}
-        Sector.Logger.LogInfo("Editor loaded "+editor.MapName.text);
+        if(Sector.Tracing)Sector.TraceInfo("Editor loaded "+editor.MapName.text);
         if(play)editor.PlayMap();
     }
     internal static void Toggle(){
         if(!instance||instance.starting)return;
         var r=instance;
+        if(r.consentAction!=0){r.open=false;r.consentAction=0;return;}
+        if(!r.open&&!r.playing&&!Sector.Decided&&r.Blank()){r.consentAction=3;r.open=true;return;}
         r.keypad=false;r.open=!r.open;
         if(r.open&&!r.playing&&!r.lobby.IsValid()&&r.pending==0){
             r.status="";
             r.Check();
         }
     }
+    static string DependencyCheck(){
+        bool pairs=false,traffic=false;
+        foreach(var a in AppDomain.CurrentDomain.GetAssemblies()){
+            string n=a.GetName().Name;
+            if(n=="MiniAirwaysBaseMod")pairs=a.GetType("MiniAirwaysBaseMod.ParallelApproachManager")!=null;
+            if(n=="MiniRealisticAirways")traffic=a.GetType("MiniRealisticAirways.AircraftAltitude")!=null;
+        }
+        return !pairs?"MiniAirwaysBaseMod":!traffic?"MiniRealisticAirways":"";
+    }
     bool Check(){
         ResetDetails();
         if(!Blank()){status="Open a blank Level Editor first.";return false;}
         localHash=MapHash();
         if(localHash!=Map){status="KLAX.cm1   /   Install the matching map beside the EXE.";return false;}
+        string missing=DependencyCheck();
+        if(missing!=""){status=Ui.T("Check version")+" / "+missing;return false;}
         if(!SteamManager.Initialized || !SteamUser.BLoggedOn()){status="Steam offline";return false;}
         if(Build<=0){status="Build unavailable";return false;}
         return true;
@@ -167,7 +184,7 @@ namespace KLAX {
         if(!MM.SetLobbyData(lobby,"klax",Version)||!MM.SetLobbyData(lobby,"controller",Id(owner))||!MM.SetLobbyData(lobby,"live","0")){
             Leave();status="Lobby unavailable";return;
         }
-        Sector.Logger.LogInfo("KLAX friends lobby created. Code round trip "+(Code.Read(Code.Print(lobby.m_SteamID))==lobby.m_SteamID));
+        if(Sector.Tracing)Sector.TraceInfo("KLAX friends lobby created. Code round trip "+(Code.Read(Code.Print(lobby.m_SteamID))==lobby.m_SteamID));
     }
     void Find(){
         if(!Check())return;
@@ -236,13 +253,22 @@ namespace KLAX {
         if(string.IsNullOrEmpty(editor.MapName.text)){status="Map load failed";return;}
         starting=playing=true;open=false;
         if(host)MM.SetLobbyData(lobby,"live","1");
-        Sector.Logger.LogInfo("Launching shared KLAX radar as "+Mode);
+        if(Sector.Tracing)Sector.TraceInfo("Launching shared KLAX radar as "+Mode);
+        if(host){sessionCode=Guid.NewGuid().ToString("N").Substring(0,12);MM.SetLobbyData(lobby,"diag",sessionCode);}
+        else {string code=MM.GetLobbyData(lobby,"diag");sessionCode=code!=null&&code.Length==12&&code.All(Uri.IsHexDigit)?code:"local";}
         editor.PlayMap();
     }
 
     void Update(){
         if(instance!=this||starting)return;
         try{
+            if(Sector.WritingReport)return;
+            if(consentAction!=0){
+                if(Input.GetKeyDown(KeyCode.Escape)||Input.GetKeyDown(KeyCode.JoystickButton1))ChooseLogs(false);
+                return;
+            }
+            if(open&&keypad&&Input.GetKeyDown(KeyCode.JoystickButton1)){keypad=false;return;}
+            if(open&&!playing&&!lobby.IsValid()&&pending==0&&Input.GetKeyDown(KeyCode.JoystickButton3)){typed=Code.Clean(typed);keypad=!keypad;return;}
             if(Input.GetKeyDown(KeyCode.F9))Toggle();
             else if(Input.GetKeyDown(KeyCode.F7))Solo(false);
             float now=Time.realtimeSinceStartup;
@@ -262,7 +288,7 @@ namespace KLAX {
         if(comparison==null){
             if(localHash!=null && localHash!=Map)
                 Label(new Rect(6,242,528,28),"KLAX.cm1    "+ShortHash(localHash,Map)+"  /  "+ShortHash(Map,localHash),line,true);
-            else if(!missingInfo)Label(new Rect(6,245,528,24),"KLAX "+Release+"    /    Steam "+Build,line,true);
+            else if(!missingInfo)Label(new Rect(6,245,528,24),"KLAX "+Protocol+"    /    Steam "+Build,line,true);
             return;
         }
         var c=comparison;
@@ -339,6 +365,7 @@ namespace KLAX {
             }
             GUI.color=new Color(.044f,.065f,.085f,.99f);GUI.DrawTexture(new Rect(0,0,540,336),Texture2D.whiteTexture);
             GUI.color=new Color(.47f,.90f,1);GUI.DrawTexture(new Rect(0,0,540,3),Texture2D.whiteTexture);
+            if(consentAction!=0){ConsentCard();return;}
             Label(new Rect(0,9,540,35),"KLAX    /    "+Ui.T("Shared radar"),heading,true);
             GUI.color=Color.white;
             if(keypad && !lobby.IsValid() && pending==0){DrawKeys();return;}
@@ -350,6 +377,8 @@ namespace KLAX {
                 if(!playing && (pending==0||pending==3)){
                     if(pending==0){
                         if(Button(new Rect(40,96,460,40),"Create room",button))Create();
+                        Handheld.Field(new Rect(40,156,240,42),"klax-code",false);
+                        GUI.SetNextControlName("klax-code");
                         typed=GUI.TextField(new Rect(40,156,240,42),typed,19,field);
                         if(Button(new Rect(288,156,76,42),"Keys",button)){
                             typed=Code.Clean(typed);GUI.FocusControl(null);keypad=true;
@@ -384,7 +413,7 @@ namespace KLAX {
                     }else Label(new Rect(0,166,540,32),playing?"Shared radar":ready?"Ready   /   Waiting for host":"Waiting for approval",line);
                 }
                 if(!playing && Button(new Rect(40,279,160,36),"Leave",button))Leave();
-                if(String.IsNullOrEmpty(status))Label(new Rect(0,245,540,30),"KLAX "+Release+"    /    Steam "+Build,line,true);
+                if(String.IsNullOrEmpty(status))Label(new Rect(0,245,540,30),"KLAX "+Protocol+"    /    Steam "+Build,line,true);
                 else Label(new Rect(0,245,540,30),status,line);
             }
             if(Button(new Rect(336,279,168,36),"Close",button))Toggle();

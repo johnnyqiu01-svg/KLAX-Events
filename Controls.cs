@@ -6,7 +6,7 @@ namespace KLAX {
  // Separate screen-space controls also work on guest seats, where the local
  // game HUD is hidden. The layout uses pixels so CanvasScaler cannot double it.
  internal sealed class Controls : MonoBehaviour {
-    internal RectTransform left,right,calls,options;
+    internal RectTransform left,right,calls,options,logs;
     Image shield;
     string language;
     static RectTransform Child(Transform parent,string name){
@@ -55,11 +55,11 @@ namespace KLAX {
         var code=Ui.Language;
         if(code==language)return;
         language=code;
-        Translate(left);Translate(right);if(calls)Translate(calls);if(options)Translate(options);
+        Translate(left);Translate(right);if(calls)Translate(calls);if(options)Translate(options);if(logs)Translate(logs);
     }
     static void Translate(RectTransform root){
         var t=root.GetComponentInChildren<Text>(true);
-        t.font=Ui.Face;t.text=root.name=="KLAX F6"?"KLAX   /   F6":Ui.T(root.name);
+        t.font=Ui.Face;t.text=root.name=="KLAX Logs"?LogWords.Text(0):root.name=="KLAX F6"?"KLAX   /   F6":Ui.T(root.name);
     }
     internal void Modal(bool visible){
         if(shield.gameObject.activeSelf!=visible)shield.gameObject.SetActive(visible);
@@ -73,11 +73,12 @@ namespace KLAX {
             var t=r.GetComponentInChildren<Text>(true);
             t.resizeTextMaxSize=t.fontSize=Mathf.Max(9,Mathf.RoundToInt(size));
         }
-        r.anchoredPosition=new Vector2(Mathf.Round(x),-Mathf.Round(y));
+        var target=new Vector2(Mathf.Round(x),-Mathf.Round(y));
+        if(r.anchoredPosition!=target)r.anchoredPosition=target;
     }
     internal bool Contains(Vector2 pos){
         pos.y=Screen.height-pos.y;
-        return (options&&options.gameObject.activeInHierarchy&&RectTransformUtility.RectangleContainsScreenPoint(options,pos)) || (calls && calls.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(calls,pos)) ||
+        return (logs&&logs.gameObject.activeInHierarchy&&RectTransformUtility.RectangleContainsScreenPoint(logs,pos)) || (options&&options.gameObject.activeInHierarchy&&RectTransformUtility.RectangleContainsScreenPoint(options,pos)) || (calls && calls.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(calls,pos)) ||
                (left && left.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(left,pos)) ||
                (right && right.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(right,pos));
     }
@@ -125,24 +126,31 @@ namespace KLAX {
 
  public sealed partial class Sector {
     Controls controls;
+    int controlsWidth,controlsHeight,controlsState=-1;
     void UpdateControls(){
         bool active=level && cam && !failed && (clock!=null||guest);
         if(!active){if(controls)controls.gameObject.SetActive(false);return;}
         bool shared=mode=="host"||guest;
         if(!controls){
-            controls=Controls.Make();
-            const string shortcut="KLAX F6";controls.options=controls.Add(shortcut,delegate{panel=!panel;placing=false;});
+            controlsState=-1;controls=Controls.Make();
+            const string shortcut="KLAX F6";controls.options=controls.Add(shortcut,delegate{panel=!panel;placing=false;toolsPage=false;logQuestion=0;});
+            controls.logs=controls.Add("KLAX Logs",OpenLogs);
             controls.left=controls.Add("Full View",Expand);
             controls.right=controls.Add("Multiplayer",Room.Toggle);
             if(shared)controls.calls=controls.Add("Callsigns",delegate{showCalls=!showCalls;});
         }
         bool available=!level.ShowingPauseMenu && !level.ShowingOptions &&
-            !(UpgradeManager.Instance && UpgradeManager.Instance.HasShowingUpgradePanel) && !wasChoosing;
-        bool show=available && !Room.Visible&&!panel;
-        controls.gameObject.SetActive(available);
-        controls.Refresh();controls.Modal(Room.Visible||panel);
+            !(UpgradeManager.Instance && UpgradeManager.Instance.HasShowingUpgradePanel) && !PairSelection;
+        bool show=available && !Room.Visible&&!panel&&!ReportPaused;
+        if(controls.gameObject.activeSelf!=available)controls.gameObject.SetActive(available);
+        controls.Refresh();
+        int state=(available?1:0)|(show?2:0)|(shared?4:0)|(guest?8:0)|(fullView?16:0)|((Room.Visible||panel||ReportPaused)?32:0);
+        if(controlsState==state&&controlsWidth==Screen.width&&controlsHeight==Screen.height)return;
+        controlsWidth=Screen.width;controlsHeight=Screen.height;controlsState=state;
+        controls.Modal((state&32)!=0);
         float s=Mathf.Clamp(Mathf.Min(Screen.width/1280f,Screen.height/720f),.85f,3f);
         float y=Screen.height-68*s;
+        Controls.Place(controls.logs,show,10*s,y-(shared?136:68)*s,116*s,29*s,13*s);
         Controls.Place(controls.options,show,10*s,y-(shared?102:34)*s,116*s,29*s,13*s);
         Controls.Place(controls.left,show&&!guest&&!fullView,10*s,y,116*s,29*s,13*s);
         if(controls.calls)Controls.Place(controls.calls,show&&shared,10*s,y-68*s,116*s,29*s,13*s);

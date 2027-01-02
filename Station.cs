@@ -6,8 +6,9 @@ using UnityEngine;
 namespace KLAX {
  public sealed partial class Sector {
     string mode,peers;
-    float retry;
+    float retry,nextHide;
     SteamLink link;
+    Action<SteamLink.Peer,byte[]> receiver;
     bool guest,networkError,guestReady;
     long shift;
     int serial,selectedPlane;
@@ -17,7 +18,7 @@ namespace KLAX {
     float oldAlpha;
     bool oldRaycasts;
     readonly Dictionary<int,float> orders=new Dictionary<int,float>();
-    bool Running {get{return !level.ShowingPauseMenu && !level.ShowingOptions && Time.timeScale>0 && AircraftManager.Instance &&
+    bool Running {get{return !ReportPaused && !level.ShowingPauseMenu && !level.ShowingOptions && Time.timeScale>0 && AircraftManager.Instance &&
         level.state==Level03Manager.State.S8NormalGameplay && !wasChoosing && !(UpgradeManager.Instance && UpgradeManager.Instance.HasShowingUpgradePanel);}}
     // Keep the native indicators and the game's localized date, while the
     // independent traffic, interactive time controls and local queue stay hidden.
@@ -110,7 +111,7 @@ namespace KLAX {
         CloseLink();peers=next;
         networkError=guest && string.IsNullOrEmpty(peers);
         if(string.IsNullOrEmpty(peers))return;
-        try{link=new SteamLink(peers,guest);networkError=false;Logger.LogInfo("Steam station "+mode+" ready.");}
+        try{link=new SteamLink(peers,guest);networkError=false;if(Tracing)TraceInfo("Steam station "+mode+" ready.");}
         catch(Exception e){NetworkFailed(e);}
     }
     void NetworkFailed(Exception e){
@@ -120,33 +121,35 @@ namespace KLAX {
     }
     void CloseLink(){
         if(link!=null){var old=link;link=null;try{old.Dispose();}catch(Exception e){Logger.LogWarning(e.Message);}}
+        leases.Clear();ackId=0;
         ResetShared();ResetGestures();previousFrame=remote=null;selectedPlane=dragId=0;awaiting=lastRequest=0;feedbackUntil=0;
     }
     void StopStation(){
-        CloseLink();orders.Clear();controllers.Clear();
+        metaDue=false;CloseLink();orders.Clear();controllers.Clear();
         railAnchor=null;trayFor=0;
         if(localHud){localHud.alpha=oldAlpha;localHud.blocksRaycasts=oldRaycasts;localHud=null;}
         guestHand=null;guestDate=null;shownDay=0;shownLocale=null;
         windIndicatorSet=windChecked=guest=guestReady=networkError=false;received=-100;serial=0;nextFrame=0;
     }
+    bool metaDue;
     void StationUpdate(){
         RefreshLink();
         if(guest){
+            if(!guestReady&&Time.unscaledTime>=nextHide){nextHide=Time.unscaledTime+.12f;HideLocal();}
             if(level.state!=Level03Manager.State.S8NormalGameplay)return;
             // Use only the native KLAX terrain and strips as the radar background.
             // This seat has no independent event clock or simulated traffic.
             if(!guestReady && !AircraftManager.Instance)return;
             if(!guestReady){
                 guestReady=true;
+                SilenceLocalPairs();
                 // The introduction may have placed local traffic before the
                 // shift started. Keep those aircraft out of the passive scope.
                 foreach(var a in AircraftManager.GetAircraft())if(a)a.gameObject.SetActive(false);
                 foreach(var w in FindObjectsOfType<Waypoint>())if(w)w.gameObject.SetActive(false);
                 foreach(var arrow in FindObjectsOfType<IncomingLandingIndicator>())if(arrow)arrow.gameObject.SetActive(false);
                 if(level.GuiRT){
-                    localHud=level.GuiRT.GetComponent<CanvasGroup>();
-                    if(!localHud)localHud=level.GuiRT.gameObject.AddComponent<CanvasGroup>();
-                    oldAlpha=localHud.alpha;oldRaycasts=localHud.blocksRaycasts;
+                    HideLocal();
                     GuestInstruments();
                 }
             }
@@ -157,22 +160,25 @@ namespace KLAX {
         }
         if(link==null)return;
         try{
-            link.Poll(guest,Receive);
+            if(receiver==null)receiver=Receive;
+            link.Poll(guest,receiver);
             UpdatePointers();
             if(guest){
                 if(remote!=null && !Connected){CancelHold();placing=false;ResetGestures();selectedPlane=dragId=0;}
                 if(Connected){
                     cam.orthographicSize=Mathf.Max(remote.HalfHeight,remote.HalfWidth/cam.aspect);
                     cam.transform.position=new Vector3(remote.X,remote.Y,cam.transform.position.z);
-                    if(!panel&&!placing)GuestInput();
+                    if(!ReportPaused&&!panel&&!placing)GuestInput();
                 }
-            }else if(AircraftManager.Instance && level.state==Level03Manager.State.S8NormalGameplay && link.Count>0 && Time.realtimeSinceStartup>=nextFrame){
+            }else if(AircraftManager.Instance && level.state==Level03Manager.State.S8NormalGameplay && Time.realtimeSinceStartup>=nextFrame && link.Count>0){
                 nextFrame=Time.realtimeSinceStartup+.1f;
                 var snap=Capture();
                 int signature=0;
                 foreach(var slot in snap.Planes)if(slot.State==4)signature=unchecked(signature*31+slot.Id);
-                link.Send(Wire.Encode(snap),signature!=lastQueue);lastQueue=signature;
-                PublishFixes();
+                link.Send(Wire.Encode(snap),signature!=lastQueue||serial%15==1);lastQueue=signature;
+                if(metaDue)PublishFixes();metaDue=true;
+            }else if(!guest&&metaDue&&level.state==Level03Manager.State.S8NormalGameplay){
+                metaDue=false;PublishFixes();
             }
         }catch(Exception e){NetworkFailed(e);}
     }
@@ -212,6 +218,22 @@ namespace KLAX {
     }
     static bool CanDirect(Aircraft a){return a && a.direction==Aircraft.Direction.Inbound &&
         a.state==Aircraft.State.Flying && !a.inCommand && a!=Aircraft.CurrentCommandingAircraft;}
+    readonly List<Track> fixTracks=new List<Track>(32),airTracks=new List<Track>(32),groundTracks=new List<Track>(8);
+    Track[] RadarTracks(){
+        airTracks.Clear();groundTracks.Clear();
+        // Stable priority under the 64-track limit, with apron slots first.
+        airTracks.AddRange(Queued());
+        foreach(var a in picture){
+            if(!a||a.state==Aircraft.State.Crashed)continue;
+            Track v=DescribePlane(a);
+            if(v.State==6)groundTracks.Add(v);else airTracks.Add(v);
+        }
+        airTracks.AddRange(groundTracks);
+        var output=new Track[Math.Min(64,airTracks.Count)];
+        airTracks.CopyTo(0,output,0,output.Length);
+        return output;
+    }
+    int captureFrame=-1;
     Frame Capture(){
         var f=new Frame{Shift=shift,Seq=++serial,Closed=Closed(),Paused=!Running,BothEnds=Aircraft.ENABLE_BOTH_SIDE_LANDING,Alert=LocalNotice(),
             Wind=Mathf.RoundToInt(Mathf.Repeat(LiveWind(),360)),X=cam.transform.position.x,Y=cam.transform.position.y,HalfHeight=cam.orthographicSize,HalfWidth=cam.orthographicSize*cam.aspect};
@@ -221,17 +243,21 @@ namespace KLAX {
             f.Day=Mathf.Clamp(instrument.MyDate,0,65535);
             if(hand)f.Hand=Mathf.Repeat(hand.eulerAngles.z,360);
         }
-        FillFive(f);
+        PairBits(true);RefreshTraffic();captureFrame=Time.frameCount;FillFive(f);
         if((f.Alert.Kind==2||f.Alert.Kind==18) && generated==3){
             f.Marks=new Track[3];
             for(int i=0;i<3;i++)f.Marks[i]=new Track{X=tracks[i].x,Y=tracks[i].y,
               Angle=Mathf.Atan2(headings[i].x,headings[i].y)*Mathf.Rad2Deg,Radius=protectedRadius[i]};
         }else if(radius>0||Moving((Incident)f.Alert.Kind))f.Marks=new[]{new Track{Angle=markBearing,X=zone.x,Y=zone.y,Radius=radius}};
-        f.Planes=AircraftManager.GetAircraft().Where(a=>a && a.state!=Aircraft.State.Crashed)
-            .Select(DescribePlane).Concat(Queued()).OrderBy(t=>t.State==6?2:t.State==4?0:1).Take(64).ToArray();
-        f.Pairs=upgraded==null?0:upgraded();
+        f.Planes=RadarTracks();
+        f.Pairs=pairBits;CaptureSix(f);
         if(!string.IsNullOrEmpty(lowExit))f.Low=1+Array.FindIndex(f.Planes,t=>t.State==3&&t.Call==lowExit);
-        f.Fixes=Waypoints().Select(DescribeFix).ToArray();
+        fixTracks.Clear();
+        if(WaypointManager.Instance)foreach(var w in WaypointManager.Instance.GetAllWaypoints()){
+            if(w&&w.gameObject.activeInHierarchy&&w.Interactable&&!w.Invisible)fixTracks.Add(DescribeFix(w));
+            if(fixTracks.Count>=96)break;
+        }
+        f.Fixes=fixTracks.ToArray();
         return f;
     }
     void Receive(SteamLink.Peer p,byte[] b){
@@ -239,20 +265,31 @@ namespace KLAX {
         if(b.Length>=5&&(b[4]==4||b[4]==5)){PreviewPacket(p,b);return;}
         if(guest){
             if(remote!=null && awaiting!=0){
-                int receipt=Wire.ReadReceipt(b,remote.Shift,awaiting);
-                if(receipt>=0){if(receipt==0)Confirmed();Feedback(receipt);return;}
+                float[] route;float rate;
+                int receipt=Wire.ReadReceipt(b,remote.Shift,awaiting,out route,out rate);
+                if(receipt>=0){lastAckMs=sentAt<0?-1:1000*(Time.realtimeSinceStartup-sentAt);sentAt=-1;if(receipt==0)Confirmed(route,rate);Feedback(receipt);return;}
             }
             var f=Wire.Decode(b);
-            if(f==null||remote!=null&&(remote.Shift>f.Shift||remote.Shift==f.Shift&&remote.Seq>=f.Seq))return;
+            if(f==null)return;
+            bool stale=remote!=null&&(remote.Shift>f.Shift||remote.Shift==f.Shift&&remote.Seq>=f.Seq);
+            if(!stale&&(remote==null||remote.Shift!=f.Shift)){ResetWindow();corners.Clear();}
+            RadarSample(f,Time.realtimeSinceStartup,stale);
+            if(stale)return;
             if(remote==null||remote.Shift!=f.Shift){ResetShared();ResetGestures();selectedPlane=dragId=0;awaiting=lastRequest=0;feedbackUntil=0;}
             previousFrame=Connected&&remote.Shift==f.Shift?remote:null;
-            samplePeriod=Mathf.Clamp(Time.realtimeSinceStartup-received,.065f,.21f);
+            Smooth(f);
+            bool newShift=remote==null||remote.Shift!=f.Shift;
+            if(newShift){ackId=0;shownArrivals.Clear();recent.Clear();}
+            MirrorPairs(f);
             remote=f;received=p.Seen=Time.realtimeSinceStartup;
-            ApplyAlerts(f);
+            if(newShift){Record(Header());History(B(17)+" ✓");}
+            if(f.EndCode!=0&&lastEnd==0)History(EventText(f.EndKind,f.EndCode));
+            lastEnd=f.EndCode;
+            NoticeChanges(f);ApplyAlerts(f);
             bool refreshWind=f.WindOn&&!windOn&&!windIndicatorSet;SetWind(f.WindOn);
             if(refreshWind&&windSock!=null){var wf=windSock.GetType().GetField("windsockRectTransform_",Any);if(wf!=null){ShowIndicator(wf.GetValue(windSock) as Component);windIndicatorSet=true;}}
             if(selectedPlane!=0 && !f.Planes.Any(t=>t.Id==selectedPlane&&t.Selectable))selectedPlane=dragId=0;
-            if(f.Paused||panel||placing){ResetGestures();dragId=0;CancelHold();if(f.Paused)placing=false;}
+            if(f.Paused||panel||placing||reporting){ResetGestures();dragId=0;CancelHold();if(f.Paused)placing=false;}
             hazardWarning=f.Alert.Warn;radius=0;
             if(windSock==null && !windChecked)FindGuestWind();
             if(windSock!=null && bearing!=null)bearing.SetValue(windSock,(float)f.Wind);
@@ -269,8 +306,11 @@ namespace KLAX {
         if(!p.Active)return;
         var q=Wire.Command(b);
         if(q==null||q.Shift!=shift||q.Seq<=p.Last)return;
-        int result=Handle(p,q);
-        if(link!=null)link.Send(Wire.Receipt(q,result),true,false,p);
+        int result;
+        var ack=ProcessOrder(p,q,out result);
+        if(result!=0)SyncNote("guest order result="+result);
+        Record("cmd id="+q.Id+" op="+q.Order+" value="+q.Value+" result="+result);
+        if(link!=null)link.Send(ack,true,false,p);
     }
     // One outstanding command per guest. Acknowledgements are addressed only
     // to the sender. Other seats continue to receive the authoritative scope.
@@ -278,11 +318,15 @@ namespace KLAX {
     string feedbackCall;
     float feedbackUntil;
     void Feedback(int result){
+        if(result!=0)SyncNote("order result="+result);
+        Record("ack id="+inFlightId+" result="+result);
+        if(result!=0)History(feedbackCall+" / "+Reason(result));
         awaiting=0;feedback=result;feedbackUntil=Time.realtimeSinceStartup+2;
     }
     void Issue(int order,int value){Submit(selectedPlane,order,value);}
     void Submit(int id,int order,int value){
-        if(!FreshRadar||remote.Paused||id==0)return;
+        if(!FreshRadar||remote.Paused||ReportPaused||id==0)return;
+        if(order==5&&(awaiting!=0&&inFlightId==id||buffered.Any(q=>q.Id==id)))return;
         var t=Array.Find(remote.Planes,x=>x.Id==id);
         if(!t.Selectable)return;
         if(buffered.Count>=4){
@@ -307,7 +351,8 @@ namespace KLAX {
             feedbackCall=q.Call;
             if(now>q.Until||t.State!=q.State||!t.Selectable||t.Call!=q.Call){Feedback(3);continue;}
             inFlightId=q.Id;inFlightOrder=q.Order;inFlightValue=q.Value;
-            awaiting=lastRequest=remote.Seq;feedbackUntil=now+2;sendAfter=now+.19f;
+            sentAt=now;awaiting=lastRequest=remote.Seq;feedbackUntil=now+2;sendAfter=now+.11f;
+            Record("send id="+q.Id+" op="+q.Order+" seq="+remote.Seq);
             try{link.Send(Wire.Encode(new Request{Shift=remote.Shift,Seq=remote.Seq,Id=q.Id,Order=q.Order,Value=q.Value}),true);}
             catch(Exception ex){NetworkFailed(ex);}
             return;

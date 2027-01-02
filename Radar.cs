@@ -34,7 +34,7 @@ namespace KLAX {
             BindLevels();
             if(altitudeType==null||!WaypointManager.Instance)return;
             float nearest=4.5f;
-            foreach(var plane in AircraftManager.GetAircraft()){
+            foreach(var plane in AircraftManager.Instance.outboundAircraft){
                 if(!plane||plane.direction!=Aircraft.Direction.Outbound||plane.state!=Aircraft.State.Flying)continue;
                 Waypoint w;
                 if(!WaypointManager.Instance.TryGetWaypoint(plane.colorCode,plane.shapeCode,out w)||!w)continue;
@@ -76,7 +76,7 @@ namespace KLAX {
     void Fonts(float scale){
         string code=Ui.Language;
         if(title==null || lastCode!=code || uiFont!=Ui.Face){
-            lastCode=language=code;words=Words.Rows[language];uiFont=Ui.Face;
+            callWidths.Clear();lastCode=language=code;words=Words.Rows[language];uiFont=Ui.Face;
             title=new GUIStyle(GUI.skin.label);caption=new GUIStyle(GUI.skin.label);
             title.alignment=caption.alignment=TextAnchor.MiddleCenter;
             title.richText=caption.richText=false;
@@ -84,7 +84,7 @@ namespace KLAX {
             title.padding=caption.padding=new RectOffset(0,0,0,0);
             if(uiFont)title.font=caption.font=uiFont;
             title.fontStyle=FontStyle.Bold;
-            Logger.LogInfo("Radar locale "+code+" -> "+language);
+            if(Tracing)TraceInfo("Radar locale "+code+" -> "+language);
         }
         title.fontSize=Mathf.RoundToInt(17*scale);caption.fontSize=Mathf.RoundToInt(14*scale);
     }
@@ -97,51 +97,39 @@ namespace KLAX {
         if(width>rect.width)style.fontSize=Mathf.Max(8,(int)(size*rect.width/width));
         GUI.Label(rect,text,style);style.fontSize=size;
     }
-    void DrawBanner(float s,Notice n){
-        string name=Local(Words.Heading(words,n)),hint=guest&&n.Kind<0?Ui.T("Select a flight"):Local(Words.Hint(words,n,guest));
-        float width=Mathf.Min(Screen.width*.88f,Mathf.Max(436*s,Mathf.Max(title.CalcSize(new GUIContent(name)).x,
-            caption.CalcSize(new GUIContent(hint)).x)+32*s));
-        float x=(Screen.width-width)*.5f;
-        Fill(new Rect(x,12*s,width,59*s),PanelColor);
-        Fill(new Rect(x,12*s,3*s,59*s),n.Warn?new Color(1,.32f,.18f):Cyan);
-        Fit(new Rect(x+6*s,15*s,width-12*s,25*s),name,title);
-        Fit(new Rect(x+6*s,40*s,width-12*s,25*s),hint,caption);
-    }
     bool showCalls=true;
     readonly System.Collections.Generic.List<Rect> tags=new System.Collections.Generic.List<Rect>();
     void HostLabels(float s){
         if(!showCalls||!Running||Event.current.type!=EventType.Repaint)return;
-        tags.Clear();
-        foreach(var a in AircraftManager.GetAircraft()){
+        BeginLabels(s);
+        foreach(var a in picture){
             if(!a||a.state==Aircraft.State.TouchedDown||a.state==Aircraft.State.Crashed||string.IsNullOrEmpty(a.callsign))continue;
-            var p=ScreenPoint(a.transform.position);
+            Vector2 p;if(!plotted.TryGetValue(a.GetInstanceID(),out p))continue;
             if(p.x<0||p.y<0||p.x>Screen.width||p.y>Screen.height)continue;
-            Tag(p,s,a.callsign,a.direction==Aircraft.Direction.Outbound?Gold:Cyan);
+            Tag(a.GetInstanceID(),p,s,a.callsign,a.direction==Aircraft.Direction.Outbound?Gold:Cyan);
         }
     }
-    void Tag(Vector2 p,float s,string call,Color ink){
-            float width=Mathf.Clamp(caption.CalcSize(new GUIContent(call)).x+6*s,36*s,104*s);
-            var box=new Rect(Mathf.Clamp(p.x+16*s,0,Screen.width-width),p.y-31*s,width,18*s);
-            if(box.x<p.x+8*s)box.x=p.x-16*s-width;
-            for(int i=0;i<4;i++){
-                box.y=Mathf.Clamp(p.y+(i%2==0?-31:13)*s,0,Screen.height-box.height);
-                if(i==2)box.x=Mathf.Clamp(p.x-16*s-width,0,Screen.width-width);
-                bool overlap=(guest?remote!=null&&remote.Alert.Kind>=0:clock!=null&&(clock.Active||intro>0))&&box.y<73*s&&
-                    box.xMax>Screen.width*.21f&&box.xMin<Screen.width*.79f;
-                if(guest&&(box.Overlaps(railBox)||box.Overlaps(tapBox)||box.xMax>Screen.width-162*s&&box.y<80*s))overlap=true;
-                foreach(var rect in tags)if(rect.Overlaps(box)){overlap=true;break;}
-                if(!overlap)break;
-            }
+    readonly System.Collections.Generic.Dictionary<string,float> callWidths=new System.Collections.Generic.Dictionary<string,float>();
+    int callSize;
+    void Tag(int id,Vector2 p,float s,string call,Color ink){
+            float textWidth;
+            if(callSize!=caption.fontSize||callWidths.Count>=256){callWidths.Clear();callSize=caption.fontSize;}
+            if(!callWidths.TryGetValue(call,out textWidth))callWidths[call]=textWidth=caption.CalcSize(new GUIContent(call)).x;
+            float width=Mathf.Clamp(textWidth+6*s,36*s,104*s);
+            var box=PlaceTag(id,p,width,s);
             tags.Add(box);
             Fill(box,new Color(.04f,.06f,.08f,.72f));
             GUI.color=ink;
-            Fit(box,call,caption);GUI.color=Color.white;
+            if(textWidth>width)Fit(box,call,caption);else GUI.Label(box,call,caption);GUI.color=Color.white;
     }
     static readonly Color Gold=new Color(1,.77f,.34f);
     static readonly string[] results={"Accepted","Busy","Declined","Expired","Paused","No reply","Declined","Landing","Climb first","Declined","Busy","Expired"};
+    string Reason(int result){
+        return result==13?"ALT ×":result==14?"SPD ×":result==12?Ui.T("Landing")+" / "+Ui.T("Waiting"):result==6?Local(words[14]):result==7?Ui.T("Landing")+" ×":result==9?"NORDO":Ui.T(results[Mathf.Clamp(result,0,11)]);
+    }
     string OrderStatus(){
         if(buffered.Count>0&&awaiting==0)return Ui.T("Waiting");
-        if(Time.realtimeSinceStartup<feedbackUntil)return feedbackCall+"   /   "+(awaiting!=0?Ui.T("Waiting"):feedback==6?Local(words[14]):feedback==7?Ui.T("Landing")+" ×":feedback==9?"NORDO":Ui.T(results[feedback]));
+        if(Time.realtimeSinceStartup<feedbackUntil)return feedbackCall+"   /   "+(awaiting!=0?Ui.T("Waiting"):Reason(feedback));
         if(selectedPlane==0)return Ui.T("Select a flight");
         var plane=Array.Find(remote.Planes,t=>t.Id==selectedPlane);
         return plane.Call+(plane.State==5?"   /   "+Ui.T("After takeoff"):plane.State==4?"   /   "+Ui.T("Takeoff"):plane.State==2?"   /   "+Ui.T("Landing"):"");
@@ -165,9 +153,25 @@ namespace KLAX {
         return OrderButton(new Rect(x+gap,y,button-gap,h),"-",goal>1,click,order,goal-1)||
                OrderButton(new Rect(x+2*u-button,y,button-gap,h),"+",goal>0&&goal<limit,click,order,goal+1);
     }
+    string hostLine,hostLocale;
+    int hostCount=-1,hostSize;
+    float hostWidth;
     void DrawStation(float s){
+        if(!guest&&!networkError){
+            int count=link==null?0:link.Count;
+            if(hostCount!=count||hostLocale!=language||hostSize!=caption.fontSize){
+                hostCount=count;hostLocale=language;hostSize=caption.fontSize;
+                hostLine=Local(words[19]+"   /   "+count+"  F9");
+                hostWidth=caption.CalcSize(new GUIContent(hostLine)).x;
+            }
+            float span=Mathf.Min(Screen.width*.88f,hostWidth+36*s);
+            var bar=new Rect((Screen.width-span)*.5f,Screen.height-36*s,span,30*s);
+            Fill(bar,PanelColor);
+            if(hostWidth<=span)GUI.Label(bar,hostLine,caption);else Fit(bar,hostLine,caption);
+            HostLabels(s);return;
+        }
         string status=networkError?words[25]:guest?(!guestReady||!Connected?(remote==null?words[24]:words[22]):
-            remote.Paused?words[21]:""):(link==null?0:link.Count).ToString()+"  F9";
+            remote.Selecting?L(23):remote.Paused?words[21]:""):(link==null?0:link.Count).ToString()+"  F9";
         string line=Local((guest?words[20]:words[19])+"   /   "+status);
         bool notice=guest&&status=="";
         if(notice){
@@ -192,15 +196,21 @@ namespace KLAX {
     void OnGUI(){
         if(failed){DrawFinal();return;}
         if(!level||!cam||level.ShowingPauseMenu||level.ShowingOptions||(!guest && clock==null))return;
+        if(!guest&&!panel&&!reporting&&Event.current.type!=EventType.Repaint)return;
         float s=ScopeScale;
         var prev=GUI.color;
         try{
             Fonts(s);
-            if(guest||mode=="host")ClearMargins();
+            if(guest||mode=="host"||PairSelection)ClearMargins();
+            if(reporting){ReportWindow();return;}
             if(Room.Visible){dragId=0;return;}
-            if(DrawPanel(s))return;
+            if(!PairSelection&&DrawPanel(s))return;
             deckStops=0;
             if(guest||mode=="host"||networkError)DrawStation(s);
+            if(Event.current.type!=EventType.Repaint)return;
+            if(PairSelection){PairLabels(s);return;}
+            if(!guest)HostPairs(s);
+            DrawSix(s);
             if(guest&&!Connected)return;
             var n=guest?remote.Alert:LocalNotice();
             SharedHud(s,n);DrawExit(s,n);
@@ -209,7 +219,7 @@ namespace KLAX {
                 Fill(score,PanelColor);Fit(score,"KLAX +"+n.Points,caption);
             }
             if(n.Kind==-2||guest&&n.Kind<0)return;
-            DrawBanner(s,n);
+            Banner(s,n);
             if((n.Kind==2||n.Kind==18) && n.Stage>0)DrawFormation(s);
             if(n.Kind>=6)DrawSpecial(s,n);
             if(n.Kind==3 && radius>0){

@@ -1,12 +1,28 @@
-# KLAX Events 1.6.2 Beta 5
+# KLAX Events 1.6.2 Beta 6
 
-[**Download Beta 5 for players**](https://github.com/johnnyqiu01-svg/KLAX-Events/releases/download/v1.6.2-beta.5/KLAX-Mod.zip) · [Two-page event guide](KLAX-Events.pdf) · [SteamOS setup](#proton) · [Play with friends](#play-with-steam-friends-beta)
+[Download Beta 6](https://github.com/johnnyqiu01-svg/KLAX-Events/releases/download/v1.6.2-beta.6/KLAX-Mod.zip) · [Two-page event guide](KLAX-Events.pdf) · [SteamOS setup](#proton) · [Play with friends](#play-with-steam-friends-beta)
 
-**Both players need the same KLAX-Mod.zip** (plugin 1.6.2.5, room revision r13). The download includes the map, plugin and guides. GitHub's source archives omit the compiled plugin. No Workshop subscription is required.
+**Both players need the same KLAX-Mod.zip** (plugin 1.6.2.6, room revision r18). The download includes the map, plugin and guides. GitHub's source archives omit the compiled plugin. No Workshop subscription is required.
+
+## Optional local diagnostics and Report bug
+
+**Logging starts off.** The first time you choose KLAX Solo or Multiplayer in the editor, select **Keep off** or **Enable logging**. Each installation remembers its own choice. Older installations with logging on by default start off too. You can play and save bug reports either way.
+
+**Change your choice anytime** with **Logs** above **KLAX / F6** during a shift, or open **F6 → Logs**. Choose **Enable logging** and confirm to start, or **Turn off logging** to stop immediately. Detailed logging lasts up to two minutes and requires logging to be on. **Delete logs** asks for confirmation, turns logging off and removes only the two rolling files.
+
+**Everything you save stays local.** The plugin never uploads diagnostic files or sends report text to other players. Basic logging records timing, traffic, events, commands and multiplayer sync in `BepInEx/KLAX/flight.log` and `previous.log`, up to 1 MiB each. Switching off preserves existing files.
+
+**F6 → Report bug** marks the incident time and requests a shared pause. Wait for **Paused**, write your note and choose **Save locally**. With logging enabled, the report also includes recent timing information. **Logs → Export** saves a separate local copy that may cover several shifts. Saved reports and exports stay until you remove them manually. Review and redact files before sharing. See `KLAX Events/PRIVACY.md` in the download.
+
+## Check the install
+
+Once the ZIP is extracted, open [Check installation.html](Check%20installation.html) in a desktop browser. Choose the Mini Airways folder with the Windows executable. The offline check compares the supplied map and plugin with this exact package, flags duplicate KLAXEvents.dll copies and checks for the loader and game mods. It only reads the map and plugin contents. It cannot start the game or confirm that the loader ran. Repeat on each machine. The lobby also checks the loaded game dependencies and compares the room revision and map before joining.
+
+In the room menu, use **Keys** or controller **Y** to toggle the code keypad. Controller **B** closes the keypad. These shortcuts require a layout exposing the standard gamepad buttons. Use the trackpad as a mouse and the right trigger as a click to select letters. Tapping the code, waypoint name or report text box on Steam Deck or in Big Picture requests Steam’s floating keyboard. If unavailable, focus the field and use **Steam + X** or a physical keyboard. The report keyboard accepts multiple lines.
 
 ## Before you join
 
-- Windows and SteamOS players should select the **mod_feat** branch. Windows build 27814155 was tested with Base Mod and Mini Realistic Airways. SteamOS under Proton and live cross-platform co-op are experimental.
+- Windows and SteamOS players should select the **mod_feat** branch. Windows build 27838915 was tested with Base Mod and Mini Realistic Airways. SteamOS under Proton and live cross-platform co-op are experimental.
 - **Upgrading from an earlier beta?** Close the game and merge the new files into the game directory on each computer. Replace the matching files. Leave the rest of BepInEx and your settings in place. Keep one copy of `KLAXEvents.dll` under `BepInEx/plugins`. Move any old copies outside the game folder. Back up personal edits to `KLAX.cm1` first.
 - After installing, start from Steam and open a **blank Level Editor**. Check for **KLAX Solo** and **KLAX Multiplayer**. Try solo, return to a blank editor, then use [the room instructions](#play-with-steam-friends-beta).
 - The lobby accepts different valid Steam build IDs when the KLAX versions and map fingerprints match. Use the same game build when possible. A version mismatch usually means an older DLL or a different map. Use the original bundled `KLAX.cm1` on both machines.
@@ -28,7 +44,7 @@ For the map alone, stay on the regular game and open `KLAX.cm1` in **Level Edito
 2. Use **Manage > Browse local files**. For Proton, look for `MiniAirways.exe`, `winhttp.dll` and `BepInEx`. Open the ZIP in Ark and drag its three top-level items (`KLAX.cm1`, `BepInEx` and `KLAX Events`) directly into the game folder. Merge folders, replace matching files and preserve capitalization. Avoid an extra `KLAX-Mod` subfolder. Verify `KLAX.cm1` and `BepInEx/plugins/KLAXEvents.dll`.
 3. Start through Steam. If the Windows loader does not start and the supplied `winhttp.dll` exists, use `WINEDLLOVERRIDES="winhttp.dll=n,b" %command%` under **Properties → General → Launch Options** if the field is empty. If your options already include `%command%`, add only the override before the existing command, keeping a single `%command%`. Restart through Steam. [BepInEx Proton instructions](https://docs.bepinex.dev/master/articles/advanced/steam_interop.html#protonwine)
 4. Set the right trackpad to mouse and R2 to left click in Steam Input. Map L2 to right click to cancel a guest selection. Use the buttons below. **Keys** opens a room-code keypad without the Steam keyboard. Full View expands the sector until restart.
-5. If the buttons are missing in a blank Level Editor, look for `KLAX Events 1.6.2.5` in a fresh `BepInEx/LogOutput.log`. A missing or stale log suggests the loader did not start. Check the branch, launch options and extraction folder.
+5. If the buttons are missing in a blank Level Editor, look for `KLAX Events 1.6.2.6` in a fresh `BepInEx/LogOutput.log`. A missing or stale log suggests the loader did not start. Check the branch, launch options and extraction folder.
 
 Proton runs the Windows version through Wine. The override lets the MOD branch load its own winhttp.dll before Wine's built-in copy. Use it only for this game under Proton. The plugin looks for Windows and Linux fonts, then tries fonts already loaded by the game. If no font covers the controls, it uses English and logs a KLAX font warning. Select the game language again after restarting with suitable fonts installed.
 
@@ -40,20 +56,28 @@ The editor buttons, in-flight controls, lobby, keypad, errors and event alerts f
 
 Switching language refreshes the text and font. Arabic labels are shaped for right-to-left reading. Room codes, player names, map labels, callsigns and F7/F8/F9 stay unchanged. Unknown languages use English for the controls. See the [translated event guide](Languages.md).
 
-## Beta 5 quick start
+## Beta 6 quick start
 
 Press **F6** or use **KLAX / F6** during a shift. The simulation continues while the panel is open.
 
-- **Host and solo**. Choose wind, event spacing and adaptive delays. Click an event name to enable or disable it, and use the arrows for page two. Practice replaces the current event in your live shift. Traffic and normal loss conditions continue. Practice waives the extra KLAX zone penalty. Select **End event** to release the current restrictions.
+- **Host and solo**. Choose wind, event spacing and adaptive delays. Click an event name to enable or disable it, and cycle through three pages. Practice replaces the current event in your live shift. Traffic and normal loss conditions continue. Practice waives the extra KLAX zone penalty. Select **End event** to release the current restrictions.
 - **Wind**. Events only is the default. Wind activates during Santa Ana and Over-ocean operations. Off and On apply throughout the shift. Runway rules still apply with wind off. Guest radars follow the host. The previous wind setting returns when you leave.
-- **Timing**. Standard uses your configured breaks, initially 60–150 seconds. The other presets use 120–240, 45–105 or 25–75 seconds. Adaptive timing waits up to 35 more seconds when ten or more aircraft are active.
+- **Timing**. Standard uses your configured breaks, initially 60–150 seconds. The other presets use 120–240, 45–105 or 25–75 seconds. Adaptive timing waits up to 35 more seconds when ten or more aircraft are active or the departure queue is full. It favors events that preserve capacity during heavy traffic.
 - **Coordination**. P or middle-click pings a location. Hover a flight and press H to offer a handoff. Press H on the marked flight to acknowledge it. The cue expires automatically. Aircraft stay available to both controllers. Brackets show an active selection. Switch off shared pointers with **Cursors**.
 - **Guest waypoints**. Hold an unused heading or holding waypoint for 0.6 seconds until the ring fills, release, then click its new position. Right-click or press Esc to cancel. You can also open F6 to choose an editable point. The host selects a waypoint upgrade as usual. While a heading or holding point awaits placement, choose the + entry, select Place and tap the radar. Select an existing point to name it, move it or edit ALT and SPD where available. The dash clears a level. Link a heading point by selecting Link and tapping another heading point. Changing its heading clears the link. Held aircraft, active routes and built-in exits limit which edits are allowed.
-- **Runway ends**. A small red cross marks a closure. A red triangle warns of a planned restriction, a partial restriction or a departure hold. Hover for the affected operation. Amber dots show occupied strips. When dragging, the target symbols reflect the selected operation.
-- **Takeoff spacing**. A nearby arrival on short final or rollout can hold a departure on the same or neighboring strip. The aircraft stays in the waiting bar. When the alert clears, give the takeoff instruction again. A parallel approach upgrade does not remove this check.
+- **Runway ends**. Amber triangles are brief reminders for a nearby arrival. They allow departure. Red triangles forecast a restriction. A red cross marks a stop for the selected operation. Amber dots indicate occupancy or a limit specific to one operation. Hover over the end to check permissions.
+- **Takeoff spacing**. An arrival on short final or rollout can hold a departure on the same strip. A neighboring arrival alone gives a brief advisory. Native checks still apply. The aircraft stays in the waiting bar. When the alert clears, give the takeoff instruction again. A parallel approach upgrade does not remove this check.
 - **Warnings**. Red pulses follow the host's traffic warning cycle. Radio alerts use the guest's installed game audio and volume settings. A late join shows active alerts without replaying old radio calls. Network delay and local radio priorities can affect timing.
 - **Statistics**. GA counts missed approaches including alignment misses and scripted events. Immediate runway conflicts are tracked separately. A runway restriction can affect future assignments before an aircraft reaches short final.
 - **Retry**. The host can retry a failed shift in the same lobby. Guests should stay in the room and wait for fresh radar data. If the Steam room closes, return to a blank Level Editor for a new code.
+
+## Report a bug and review alerts
+
+1. In a running shift open **KLAX / F6** and select **Report bug**. The form marks UTC and the time since the host loaded the shift. Guests should wait for **Paused** before typing. **Waiting** means the host has yet to confirm a shared pause.
+2. Describe what happened and which flight was involved. Avoid personal details. **Save locally** writes a UTF-8 report in `BepInEx/KLAX` inside Mini Airways. **Cancel** discards the note. The host releases the shared pause after the last reporter closes the form. If a guest disconnects, their pause request expires. A pre-existing pause stays in place.
+3. Use **Logs → Export** if you also want a separate copy of the rolling logs, including any earlier sessions. The export omits the report text. Compare the shift identifier and host-relative times on both devices. No upload is required. The Logs page also shows recent alerts, compact banners and guest resync. Opening the normal F6 menu leaves the shift running.
+
+See [Local files and privacy](PRIVACY.md) for details. The [MIT license](LICENSE) covers the original KLAX Events plugin code. The game, map, artwork, Steam services and third-party dependencies have separate terms.
 
 ## Start a shift
 
@@ -72,7 +96,7 @@ The circled wind arrow points downwind. For an arrow pointing inland, use westbo
 
 ## Play with Steam friends (beta)
 
-The host runs the only live shift. Guests can release waiting flights and direct arrivals and departures on the shared radar. The host checks every order. Beta 5 was checked with simulated guests on Windows. Live play across Windows and SteamOS still needs verification.
+The host runs the only live shift. Guests can release waiting flights and direct arrivals and departures on the shared radar. The host checks every order. Beta 6 was checked with simulated guests on Windows. Live play across Windows and SteamOS still needs verification.
 
 1. Everyone extracts the same **KLAX-Mod.zip** into their own game folder on **mod_feat**. Use separate online Steam accounts that are friends with the host. Windows is the tested platform.
 2. In a **blank Level Editor**, select **KLAX Multiplayer** or press **F9**. The host selects **Create room** and shares the code privately with friends. Use **Copy** to share it exactly. The code identifies a Steam lobby. Never post it publicly.
@@ -84,7 +108,7 @@ The host runs the only live shift. Guests can release waiting flights and direct
    
 ### Guest flight controls
 
-Each player renders the map, aircraft symbols, callsigns and previews locally at their own resolution. A lower-resolution host screen does not reduce guest detail. The clock and wind indicator use the local game UI at normal brightness. Both are read-only for guests. Both players should use the same realism mod version. Waiting aircraft follow the host's parking positions. The bar stays put when the queue changes. Drag an empty section of the departure bar to move it on your own screen. Right-click the empty bar to reset it. Hover or tap to show the slot number. A confirmed route remains visible briefly after a command.
+Each player renders the map, aircraft symbols, callsigns and previews locally at their own resolution. A lower-resolution host screen does not reduce guest detail. The clock and wind indicator use the local game UI at normal brightness. Both are read-only for guests. Both players should use the same realism mod version. Waiting aircraft follow the host's parking positions. The bar stays put when the queue changes. Drag an empty section of the departure bar to move it on your own screen. Right-click the empty bar to reset it. Hover or tap to show the slot number. After the host accepts a heading or a waypoint order for an airborne flight, white arrows briefly trace the host’s predicted path. Each flight fades independently. The preview hides during a radar interruption. Established landing arrows stay visible while the approach continues.
 
 An inbound diamond at the edge shows the distance to the sector. Hover to identify the flight and see its route. Small marks beside and below the aircraft show altitude and speed. Pale green marks show a requested increase and amber marks show a requested decrease. The tap controls choose a position clear of traffic when possible and stay there during the selection. Successful, pending and rejected orders give brief feedback.
 
@@ -102,11 +126,15 @@ Ground movements and touchdown run automatically. Scripted traffic such as Air F
 
 ### Troubleshooting a room code
 
-Compare **You** with **Host**. The current room identifier is `1.6.2-beta.5-r13`. A red **Plugin** row means both players should update to Beta 5 and check for duplicate DLLs. A red **Map** row means to restore the supplied KLAX.cm1 next to the game executable. The displayed fingerprint is shortened. The room checks the entire file. An amber **Steam** row alone allows joining. If play fails across builds, try the same MOD build on both machines and use the Windows build via Proton on Steam Deck.
+Compare **You** with **Host**. The current room identifier is `1.6.2-beta.6-r18`. A red **Plugin** row means both players should update to Beta 6 and check for duplicate DLLs. A red **Map** row means to restore the supplied KLAX.cm1 next to the game executable. The displayed fingerprint is shortened. The room checks the entire file. An amber **Steam** row alone allows joining. If play fails across builds, try the same MOD build on both machines and use the Windows build via Proton on Steam Deck.
 
 The controls, lobby and radar use your game language. Other players can choose a different language. If a code fails, confirm both players are online, are Steam friends and have matching versions. Ignore old Role and SteamFriends config entries. For solo, choose **KLAX Solo** or use F7 and Play.
 
 ## Parallel Approach
+
+The host selects each pair. Guests see the same handle highlight, hold progress and runway identifiers. A mint line between aircraft and two small mint bars beside each aircraft mean the game is actively protecting those two arrivals on different strips of an upgraded pair. White arrows trace a landing path even for a single arrival. The mint marks clear on a go-around or when the pairing ends. The runway connectors alone show which pair has been upgraded. Upgrading suppresses the partner-runway amber reminder. Other runway limits still apply. The game can overlap collision circles during a landing roll and a takeoff roll on adjacent strips, including 24L and 25R. KLAX ignores that overlap only when the game reports both aircraft grounded on their own centerlines with sufficient lateral separation. This gives no airborne protection across the inner gap.
+
+On an established KLAX final, ordinary arrivals can start their turn onto the centerline earlier when there is room. Keep the approach clear. Tight turns, traffic, speed, altitude and wind can still force a go-around.
 
 Pick **Parallel Approach** when offered. Hold the marker at either end of the intended pair for about one second. The connecting lines mark the upgraded pair. A second upgrade opens the other pair. Keep aircraft separated until both have landing clearance on their respective runways. A go-around breaks the parallel approach. Choose the direction that agrees with the current wind.
 
@@ -126,7 +154,7 @@ Start = 9
 Maximum = 14
 ```
 
-Times are whole seconds at normal speed. The first delay starts when regular gameplay begins. Each break starts when the previous event ends. The clock stops in the pause menu. The 24 KLAX events run one at a time in shuffled sets, with no immediate repeats. Native traffic continues independently.
+Times are whole seconds at normal speed. The first delay starts when regular gameplay begins. Each break starts when the previous event ends. The clock stops in the pause menu. The 25 KLAX events run one at a time in shuffled sets, with no immediate repeats. Native traffic continues independently.
 
 For busier play try a 30–55 second break. For more recovery time try 120–180 seconds. Both delay ranges accept 5–3600 seconds. A maximum below its minimum uses the minimum.
 
@@ -143,6 +171,7 @@ The host chooses the route once per event. Rescue, VFR crossing and stadium rout
 | Air Force One | Keep clear of the three moving rings. The 747 lands automatically on 24R or 06L. The two F-16s break away before touchdown. |
 | Wildfire emergency | Avoid the fire at one of four foothill sites. Watch for FIR101 and FIR102. The ring contracts during the final 18 seconds. |
 | Runway inspection | The banner names both ends of the selected strip. The inspection starts after at least ten seconds and waits for traffic to clear. |
+| LAX departure bank | Clear space for up to three or four extra departures. A busy sector can delay or reduce the bank. |
 | Pacific arrival rush | Space up to four additional arrivals from the west. The counter shows how many have entered and when the next slot will be checked. |
 | Pacific evening bank | Land the cyan PAC arrivals for one point each. The next available target is highlighted. At ten or more active aircraft, the event looks for existing western arrivals to avoid adding load. |
 | Runway preferences | Earn one point per outer landing or new inner departure. All runways remain available. |
@@ -165,11 +194,13 @@ The host chooses the route once per event. Rescue, VFR crossing and stadium rout
 
 The KLAX point counter is specific to this shift and separate from the base game's score. The five moving routes preview for nine seconds. The rescue and flyover rings allow an additional eight seconds of grace. MED and HEAVY select a regular controllable flight. If none is available within 30 seconds, the event stands down. The medical deadline and runway preferences are bonus challenges without additional loss conditions.
 
+The presidential departure releases its runway once the formation and protected rings clear the departure corridor. The moving zones can remain active after the runway reopens.
+
 ### Air Force One
 
 The formation uses one of five entries in the active direction. It can fly straight in or join from a shallow or wider offset on either side. The 747 settles on the centerline before the escorts peel away. All three protected zones follow the actual aircraft positions through the turn.
 
-The north outer runway closes to regular traffic for the event. After ten seconds the formation arrives. Wind at the start determines the approach direction when the realism mod supplies a wind reading. The default direction is westbound. The escorts turn away separately and the central ring shrinks on final. The runway reopens after rollout. The timer counts down to reopening based on the distance to the runway.
+During the arrival, the north outer runway closes to regular traffic. After ten seconds the formation arrives. Wind at the start determines the approach direction when the realism mod supplies a wind reading. The default direction is westbound. The escorts turn away separately and the central ring shrinks on final. The runway reopens after rollout. The timer counts down to reopening based on the distance to the runway.
 
 The three aircraft are scripted radar tracks with original silhouettes. They have no player controls, fuel incidents, regular landing points or campaign achievements. Their moving zones affect real traffic through the game's restricted-area counter. An amber ring turns red when traffic gets close. A continuous incursion lasting at least 1.25 seconds incurs one penalty across overlapping rings. Initial grace is three seconds after formation entry and eight seconds for the fire. Clear the rings completely before re-entering.
 

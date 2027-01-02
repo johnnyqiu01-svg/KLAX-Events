@@ -10,7 +10,7 @@ namespace KLAX {
     Vector2 threshold, axis, side;
     float startDistance, travel, peel, roll, departAt, entryOffset;
     bool split, touchdown, secured, hazardWarning;
-    Texture2D jumbo, falcon, ring;
+    static Texture2D jumbo, falcon, ring;
     string operation;
 
     float LiveWind(){
@@ -44,7 +44,7 @@ namespace KLAX {
         departAt=10;
         Change(r,true,true,true,true);
         detail="Clear "+operation+"   /   Protected flight in 10 s";
-        Logger.LogInfo("AF1 reserved "+operation+" final="+startDistance+" approach="+travel+" rollout="+roll+" offset="+entryOffset);
+        if(Tracing)TraceInfo("AF1 reserved "+operation+" final="+startDistance+" approach="+travel+" rollout="+roll+" offset="+entryOffset);
     }
     void Formation(float elapsed){
         float t=elapsed-departAt;
@@ -54,7 +54,7 @@ namespace KLAX {
         }
         if(generated==0){
             generated=3;
-            Logger.LogInfo("AF1 airborne B747 and two F-16s. Three moving zones.");
+            if(Tracing)TraceInfo("AF1 airborne B747 and two F-16s. Three moving zones.");
         }
         float d=startDistance*(1-t/travel);
         // The rollout starts at approach speed and brakes to rest.
@@ -70,7 +70,7 @@ namespace KLAX {
         }
         protectedRadius[0]=t>=travel?0:Mathf.Lerp(.34f,1.16f,Mathf.InverseLerp(.2f,3.8f,d));
         float turn=Mathf.Max(0,t-peel);
-        if(!split && t>=peel){split=true;Logger.LogInfo("AF1 escort break "+tracks[0]);}
+        if(!split && t>=peel){split=true;if(Tracing)TraceInfo("AF1 escort break "+tracks[0]);}
         for(int i=1;i<=2;i++){
             float sign=i==1?1:-1;
             protectedRadius[i]=.78f;
@@ -94,11 +94,11 @@ namespace KLAX {
         }
         detail=split?"Escorts breaking away   /   Auto-land "+operation:"B747 + 2 F-16   /   Keep clear of rings";
         if(t>=travel){
-            if(!touchdown){touchdown=true;Logger.LogInfo("AF1 automatic touchdown "+operation+" at "+tracks[0]);}
+            if(!touchdown){touchdown=true;if(Tracing)TraceInfo("AF1 automatic touchdown "+operation+" at "+tracks[0]);}
             detail="Air Force One down   /   "+operation+" occupied";
         }
         if(u>=1){
-            if(!secured){secured=true;Logger.LogInfo("AF1 runway vacated. Escort tracks "+tracks[1]+" "+tracks[2]);}
+            if(!secured){secured=true;if(Tracing)TraceInfo("AF1 runway vacated. Escort tracks "+tracks[1]+" "+tracks[2]);}
             detail="Air Force One clear   /   Reopening "+operation;
             if(t>travel+brake+2){Finish();return;}
         }
@@ -120,22 +120,19 @@ namespace KLAX {
             float when;
             if(!entered.TryGetValue(a,out when)){entered[a]=t;continue;}
             if(practice||t<(formation?3:8) || t-when<1.25f || !RestrictedAreaManager.Instance || !inside.Add(a))continue;
-            Logger.LogInfo("Protected zone entered "+a.callsign);
+            if(Tracing)TraceInfo("Protected zone entered "+a.callsign);
             RestrictedAreaManager.Instance.AreaEnter(a);
             if(GameOverManager.Instance && GameOverManager.Instance.GameOverFlag)break;
         }
     }
-    // Original top-down radar marks, generated once per scene. Nose points up.
-    static Texture2D Mark(int kind){
-        int n=kind==2?512:256;
-        var tex=new Texture2D(n,n,TextureFormat.RGBA32,true);
-        tex.filterMode=FilterMode.Trilinear;tex.wrapMode=TextureWrapMode.Clamp;
+    // Original radar marks shared across consecutive retries. Nose points up.
+    static Color32[] MarkPixels(int kind,int n){
         var colors=new Color32[n*n];
         for(int i=0;i<n*n;i++){
             float x=(i%n+.5f)*2/n-1,y=(i/n+.5f)*2/n-1;
-            float a=Mathf.Abs(x),r=Mathf.Sqrt(x*x+y*y);
+            float a=System.Math.Abs(x),r=(float)System.Math.Sqrt(x*x+y*y);
             if(kind==2){
-                bool dash=r>.938f && r<1 && Mathf.Cos(Mathf.Atan2(y,x)*26)>-.48f;
+                bool dash=r>.938f && r<1 && (float)System.Math.Cos((float)System.Math.Atan2(y,x)*26)>-.48f;
                 colors[i]=new Color32(255,255,255,(byte)(dash?243:r<.94f?24:0));
                 continue;
             }
@@ -146,7 +143,7 @@ namespace KLAX {
                   || (a<.37f && y<-.53f-.62f*a && y>-.80f-.10f*a);
                 for(int k=0;k<2;k++){
                     float mount=.33f+.27f*k;
-                    shape|=Mathf.Abs(a-mount)<.052f && Mathf.Abs(y-(.34f-.68f*mount))<.136f;
+                    shape|=System.Math.Abs(a-mount)<.052f && System.Math.Abs(y-(.34f-.68f*mount))<.136f;
                 }
             }else{
                 shape=(a<.155f && y>-.85f && y<.99f-2.9f*a)
@@ -155,14 +152,53 @@ namespace KLAX {
             }
             colors[i]=new Color32(255,255,255,shape?(byte)255:(byte)0);
         }
+        return colors;
+    }
+    static Texture2D Mark(int kind,Color32[] prepared=null){
+        int n=kind==2?512:256;
+        var tex=new Texture2D(n,n,TextureFormat.RGBA32,true);
+        tex.filterMode=FilterMode.Trilinear;tex.wrapMode=TextureWrapMode.Clamp;
+        var colors=prepared??MarkPixels(kind,n);
         tex.SetPixels32(colors);tex.Apply(true,true);return tex;
     }
-    void OnDestroy(){
-        if(uiFont)Destroy(uiFont);
+    // Reuse the immutable marks through Retry. UI fonts belong to the
+    // locale cache or game. Never destroy those on scene teardown.
+    sealed class Raster {
+        internal volatile bool done;
+        internal Color32[] pixels;
+        internal void Bake(object item){
+            int id=(int)item;
+            try{pixels=id<15?SymbolPixels(id,id<7?256:128):MarkPixels(id-15,id==17?512:256);}
+            catch(Exception){pixels=null;}
+            finally{done=true;}
+        }
+    }
+    static bool ReadyIcon(int k){return k<15?symbols[k]:k==15?jumbo:k==16?falcon:ring;}
+    System.Collections.IEnumerator WarmRadar(){
+        // One job at a time. The worker has no reference to a level or texture.
+        foreach(int k in new[]{0,2,3,4,5,1,6,7,8,9,10,11,12,13,14,17,15,16}){
+            if(!level||failed)yield break;
+            if(!guest&&k>=7&&k<15||ReadyIcon(k))continue;
+            var job=new Raster();
+            if(System.Threading.ThreadPool.QueueUserWorkItem(job.Bake,k))
+                while(!job.done)yield return null;
+            if(!level||failed)yield break;
+            if(ReadyIcon(k))continue;
+            if(k<15)SymbolTexture(k,job.pixels);
+            else if(k==15)jumbo=Mark(0,job.pixels);
+            else if(k==16)falcon=Mark(1,job.pixels);
+            else ring=Mark(2,job.pixels);
+            job.pixels=null;
+            yield return null;
+        }
+    }
+    static void ReleaseSymbols(){
         foreach(var symbol in symbols)if(symbol)Destroy(symbol);
+        Array.Clear(symbols,0,symbols.Length);
         if(jumbo)Destroy(jumbo);
         if(falcon)Destroy(falcon);
         if(ring)Destroy(ring);
+        jumbo=falcon=ring=null;
     }
     Vector2 ScreenPoint(Vector2 world){
         Vector3 p=cam.WorldToScreenPoint(world);return new Vector2(p.x,Screen.height-p.y);
@@ -172,7 +208,9 @@ namespace KLAX {
         if(!ring)ring=Mark(2);
         var p=ScreenPoint(pos);
         float r=size*PixelsPerUnit;
+        // Preserve the world radius. A second pass firms up very small mip levels.
         GUI.color=color;
+        if(r<28*ScopeScale)GUI.DrawTexture(new Rect(p.x-r,p.y-r,2*r,2*r),ring);
         GUI.DrawTexture(new Rect(p.x-r,p.y-r,2*r,2*r),ring);
     }
     void DrawFormation(float s){

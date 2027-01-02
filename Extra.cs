@@ -22,10 +22,10 @@ namespace KLAX {
     float Elapsed {get{return clock.Duration-clock.Remaining;}}
     void Reward(int count){
         points+=count;awards+=count;
-        Logger.LogInfo("Commendation "+clock.Current+" +"+count+" shift="+points);
+        if(Tracing)TraceInfo("Commendation "+clock.Current+" +"+count+" shift="+points);
     }
     void BeginExtra(){
-        Logger.LogInfo("Begin "+clock.Current+" for "+clock.Duration+"s variant="+clock.Variant);
+        if(Tracing)TraceInfo("Begin "+clock.Current+" for "+clock.Duration+"s variant="+clock.Variant);
         var mgr=AircraftManager.Instance;
         inspect=clock.Runway;
         if(clock.Current==Incident.Shore||clock.Current==Incident.Preference){
@@ -69,7 +69,7 @@ namespace KLAX {
             // Do not interrupt aircraft already cleared. Block only new arrivals.
             Change(r,true,true,false,false);
             clock.EnsureTime(18);releaseAt=Elapsed+18;phase=2;
-            Logger.LogInfo("Wake active "+StripNames[index]);
+            if(Tracing)TraceInfo("Wake active "+StripNames[index]);
         }
     }
     void ChooseInbound(float elapsed){
@@ -85,7 +85,7 @@ namespace KLAX {
             candidates[1].transform.position.magnitude<candidates[0].transform.position.magnitude+2;
         priority=candidates.Length==0?null:candidates[alternate?1:0];
         if(priority){targetId=priority.GetInstanceID();phase=1;
-            Logger.LogInfo(clock.Current+" designated "+priority.callsign);}
+            if(Tracing)TraceInfo(clock.Current+" designated "+priority.callsign);}
         else if(elapsed>=30)Finish();
     }
     void DepartureChallenge(float elapsed){
@@ -126,7 +126,7 @@ namespace KLAX {
             Change(r,i>=2||startFromEast,i>=2||!startFromEast,i<2||!departFromEast,i<2||departFromEast);
         }
         try{BeginWind();}catch(Exception error){Logger.LogWarning(error.Message);}
-        changed=true;phase=2;Logger.LogInfo("Ocean flow active");
+        changed=true;phase=2;if(Tracing)TraceInfo("Ocean flow active");
     }
     void Quake(float e){
         if(e<9)return;
@@ -135,9 +135,9 @@ namespace KLAX {
             undo[undo.Count-1]();undo.RemoveAt(undo.Count-1);
             completedChecks++;changed=false;phase=3;
             gateAt=e+7;
-            Logger.LogInfo("Inspection reopened "+completedChecks);
+            if(Tracing)TraceInfo("Inspection reopened "+completedChecks);
         }
-        if(completedChecks>=2){if(e>=gateAt)Finish();return;}
+        if(completedChecks>=2){Finish();return;}
         if(changed || e<gateAt)return;
         if(clock.Remaining<20){Finish();return;}
         if(phase==3){
@@ -162,7 +162,7 @@ namespace KLAX {
                     Mathf.Abs(p.transform.position.x)<cam.orthographicSize*cam.aspect &&
                     Mathf.Abs(p.transform.position.y)<cam.orthographicSize)
                     .OrderBy(p=>p.transform.position.sqrMagnitude).FirstOrDefault();
-                if(a){generated++;Logger.LogInfo("Evening assigned existing arrival "+a.callsign);}
+                if(a){generated++;if(Tracing)TraceInfo("Evening assigned existing arrival "+a.callsign);}
             }else{
                 float y=bankLanes[(generated+clock.Variant)%4];
                 a=Spawn(-1,y,null);
@@ -200,6 +200,15 @@ namespace KLAX {
         else if(phase==0 && (Moving(clock.Current)||clock.Current==Incident.Quake||clock.Current==Incident.Ocean))
             n.Delay=Mathf.CeilToInt(Mathf.Max(0,(clock.Current==Incident.Ocean?12:9)-e));
         if(clock.Current==Incident.Wake && phase==2)n.Seconds=n.Delay;
+        if(releaseAt>e&&(clock.Current==Incident.Radio||phase==3&&clock.Current!=Incident.Quake||clock.Current==Incident.Missed&&phase==2))
+            n.Seconds=Mathf.CeilToInt(releaseAt-e);
+        if(clock.Current==Incident.Quake){
+            if(phase==2)n.Seconds=n.Delay;
+            else if(phase==3)n.Seconds=n.Delay;
+            else if(phase==0)n.Seconds=n.Delay;
+        }
+        if(clock.Current==Incident.Bank)n.Count=generated;
+        if(clock.Current==Incident.PresidentialOut&&phase==0)n.Delay=Mathf.CeilToInt(Mathf.Max(0,9-e));
     }
 
     static readonly float[] bankLanes={-5.4f,3.9f,-1.35f,1.6f};

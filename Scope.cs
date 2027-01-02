@@ -66,7 +66,7 @@ namespace KLAX {
             var input=Array.Find(remote.Planes,x=>x.Id==id);
             if(input.Selectable&&input.State!=4)ApplyFlightKeys(input,FlightMask());
         }
-        id=PreviewTarget;if(id==0)return;
+        id=PreviewTarget;if(id==0||ShowingRoute(id))return;
         var t=Array.Find(remote.Planes,x=>x.Id==id);
         if(!t.Selectable||t.State==4)return;
         if(link==null||!Connected||dragId!=0||t.State==5||askedSeq==remote.Seq||Time.realtimeSinceStartup<nextQuery)return;
@@ -77,30 +77,47 @@ namespace KLAX {
     // Look up the path already held by the sim. Never run a guest aircraft
     // or trigger a host input action to obtain a forecast.
     static readonly System.Reflection.FieldInfo cachedPath=typeof(Aircraft).GetField("PathCache",Any);
-    static float[] CurrentPath(Aircraft a){
-        var points=cachedPath==null?null:cachedPath.GetValue(a) as List<Vector3>;
+    static readonly System.Reflection.MethodInfo forecast=typeof(Aircraft).GetMethod("GenerateFlyingPath",Any,null,new[]{typeof(int)},null);
+    Aircraft commandAircraft;
+    List<Vector3> commandLine;
+    static void ObserveOrderPath(Aircraft __instance,List<Vector3> __0,bool __1){
+        var s=currentSector;
+        if(__1&&s!=null&&ReferenceEquals(s.commandAircraft,__instance))s.commandLine=__0;
+    }
+    byte[] ProcessOrder(SteamLink.Peer peer,Request q,out int result){
+        float[] xy=null;
+        try{
+            result=Handle(peer,q);
+            if(result==0&&q.Order!=2&&q.Order!=3&&q.Order!=5&&commandAircraft&&!Rolling(commandAircraft)){
+                try{
+                    // Some waypoint commands update the forecast without showing
+                    // a line. Ask the same predictor used by ShowFlyingPath once.
+                    if(commandLine==null&&forecast!=null)
+                        commandLine=forecast.Invoke(commandAircraft,new object[]{600}) as List<Vector3>;
+                    xy=SampleRoute(commandAircraft,commandLine);
+                }catch(Exception e){Logger.LogWarning("Route unavailable. "+e.Message);}
+            }
+        }finally{commandAircraft=null;commandLine=null;}
+        return Wire.Receipt(q,result,xy,Mathf.Clamp(Time.timeScale,.01f,32));
+    }
+    static float[] SampleRoute(Aircraft a,List<Vector3> points){
+        if(points==null||points.Count<2)return null;
         Vector2 origin=a.transform.position;
-        var xy=new List<float>(96){origin.x,origin.y};
-        if(points!=null&&points.Count>1){
-            int nearest=-1;float gap=1;
-            for(int i=0;i<points.Count;i++){
-                float d=((Vector2)points[i]-origin).sqrMagnitude;
-                if(d<gap){gap=d;nearest=i;}
-            }
-            var last=origin;
-            if(nearest>=0)for(int i=nearest+1;i<points.Count&&xy.Count<96;i++){
-                Vector2 p=points[i];float d=(p-last).sqrMagnitude;
-                if(d>9||Mathf.Abs(p.x)>120||Mathf.Abs(p.y)>120)break;
-                if(d<.09f&&i<points.Count-1)continue;
-                xy.Add(p.x);xy.Add(p.y);last=p;
-            }
+        int start=-1;float best=1;
+        for(int i=0;i<points.Count;i++){
+            float d=((Vector2)points[i]-origin).sqrMagnitude;
+            if(d<best){best=d;start=i;}
+            if(d<.0001f)break;
         }
-        if(xy.Count<4){
-            float angle=a.heading*Mathf.Deg2Rad;
-            var end=origin+new Vector2(Mathf.Sin(angle),Mathf.Cos(angle))*4;
-            xy.Add(end.x);xy.Add(end.y);
+        if(start<0||start==points.Count-1)return null;
+        int count=Math.Min(47,points.Count-1-start);
+        var xy=new float[2+2*count];xy[0]=origin.x;xy[1]=origin.y;
+        for(int i=1;i<=count;i++){
+            var p=points[start+i*(points.Count-1-start)/count];
+            if(!(Mathf.Abs(p.x)<=128&&Mathf.Abs(p.y)<=128))return null;
+            xy[2*i]=p.x;xy[2*i+1]=p.y;
         }
-        return xy.ToArray();
+        return xy;
     }
     void PreviewPacket(SteamLink.Peer peer,byte[] b){
         int stamp;float[] xy;
@@ -115,22 +132,34 @@ namespace KLAX {
             peer.LastPreview=stamp;peer.NextPreview=Time.realtimeSinceStartup+.22f;
             var a=AircraftManager.GetAircraft().FirstOrDefault(x=>x&&x.GetInstanceID()==id);
             if(!a||FlightMode(a)==0||Rolling(a))return;
-            link.Send(Wire.Preview(shift,stamp,id,CurrentPath(a)),false,false,peer);
+            xy=SampleRoute(a,cachedPath==null?null:cachedPath.GetValue(a) as List<Vector3>);
+            if(xy!=null)link.Send(Wire.Preview(shift,stamp,id,xy),false,false,peer);
         }
     }
     void DrawTrail(Track t,Vector2 p,float s){
         if(t.State==4||t.State==5||!t.Selectable)return;
-        bool valid=path!=null&&previewId==t.Id&&Time.realtimeSinceStartup<previewUntil;
-        float angle=t.Angle*Mathf.Deg2Rad;
-        float next=22*s;
-        for(int i=2;i<(valid?path.Length:4);i+=2){
-            var target=valid?ScreenPoint(new Vector2(path[i],path[i+1])):p+new Vector2(Mathf.Sin(angle),-Mathf.Cos(angle))*76*s;
+        float[] line=path;float alpha=.87f;
+        if(ShowingRoute(t.Id)){
+            var e=echoes[t.Id];line=e.Points;
+            float age=Time.unscaledTime-e.Start;
+            alpha=age<.5f?1-Mathf.Pow(1-age*2,2):Mathf.Pow(Mathf.Clamp01(1-(age-.5f)/e.Fade),2);
+        }else if(!FreshRadar||line==null||previewId!=t.Id||Time.realtimeSinceStartup>=previewUntil)return;
+        // Trim the portion already flown as the next radar updates arrive.
+        float nearest=float.PositiveInfinity;int at=0;
+        for(int i=0;i<line.Length;i+=2){
+            float d=(new Vector2(line[i],line[i+1])-new Vector2(t.X,t.Y)).sqrMagnitude;
+            if(d<nearest){nearest=d;at=i;}
+        }
+        if(nearest>1)return;
+        float gap=Mathf.Max(11*s,.50f*PixelsPerUnit),next=22*s;
+        for(int i=at+2;i<line.Length;i+=2){
+            var target=ScreenPoint(new Vector2(line[i],line[i+1]));
             var d=target-p;float len=d.magnitude;
-            if(len>Screen.width*.6f)break;
+            if(len>Screen.width*.35f)break;
             if(len<.001f)continue;
             while(next<len){
-                Icon(p+d*(next/len),6.6f*s,5,new Color(1,1,1,.87f),Bearing(d));
-                next+=13*s;
+                Icon(p+d*(next/len),8*s,5,new Color(1,1,1,alpha),Bearing(d));
+                next+=gap;
             }
             next-=len;p=target;
         }

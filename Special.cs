@@ -8,7 +8,7 @@ namespace KLAX {
     }
     void StartSpecial(){
         Incident k=clock.Current;
-        inspect=clock.Runway;Logger.LogInfo("KLAX special "+k+" variant "+clock.Variant);
+        inspect=clock.Runway;if(Tracing)TraceInfo("KLAX special "+k+" variant "+clock.Variant);
         if(k==Incident.Birds){
             zone=new Vector2(-2.4f-.4f*(clock.Variant%2),clock.Variant<2?1.95f:-2.15f);radius=.48f;
         }else if(k==Incident.PresidentialOut){
@@ -21,6 +21,7 @@ namespace KLAX {
     }
     void SpecialTick(float e){
         var k=clock.Current;
+        if(k==Incident.Bank){DepartureBank(e);return;}
         if(k==Incident.Birds){
             zone.y+=Mathf.Sin(e*.16f)*Time.deltaTime*.045f/Mathf.Max(.01f,Constants.NormalSpeedTimeScale);
             radius=.48f+.35f*Mathf.Sin(e/clock.Duration*Mathf.PI);
@@ -66,7 +67,7 @@ namespace KLAX {
             releaseAt=e+9+clock.Variant;clock.EnsureTime(14);
         }
         priority=flight;targetId=flight.GetInstanceID();phase=1;
-        Logger.LogInfo(k+" assigned "+flight.callsign);
+        if(Tracing)TraceInfo(k+" assigned "+flight.callsign);
     }
     void DepartVIP(float e){
         if(!changed){
@@ -76,7 +77,7 @@ namespace KLAX {
             threshold=(a.x>b.x)==west?a:b;
             roll=Vector2.Distance(a,b);axis=((Vector2)r.transform.position-threshold).normalized;
             side=new Vector2(-axis.y,axis.x);
-            Change(r,true,true,true,true);changed=true;departAt=e;
+            Change(r,true,true,true,true);vipRelease=undo[undo.Count-1];changed=true;departAt=e;
             phase=1;generated=3;clock.EnsureTime(85);
         }
         float t=e-departAt;
@@ -91,7 +92,12 @@ namespace KLAX {
             protectedRadius[j]=.72f;
         }
         CheckAirspace(t,true);
-        if(Mathf.Abs(tracks[0].x)>cam.orthographicSize*cam.aspect+2)Finish();
+        if(vipRelease!=null && t>=10){
+            bool clear=true;
+            for(int j=0;j<3;j++)if(Vector2.Dot(tracks[j]-threshold,axis)-protectedRadius[j]<roll+1.5f)clear=false;
+            if(clear){undo.Remove(vipRelease);vipRelease();vipRelease=null;Record("vip runway clear");}
+        }
+        if(Mathf.Abs(tracks[0].x)>26)Finish();
     }
  }
 }

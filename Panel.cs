@@ -59,10 +59,13 @@ namespace KLAX {
             caption.fontSize=14;title.fontSize=18;
             Fill(new Rect(0,0,666,422),new Color(.055f,.067f,.08f,.99f));
             Fill(new Rect(0,0,4,422),Cyan);
-            Fit(new Rect(18,13,510,29),"KLAX   /   "+(guest?Ui.T("Waypoint"):L(8))+"     "+(practice?L(9):"F6"),title);
-            if(Tile(597,11,50,"×")){panel=false;editId=0;}
+            Fit(new Rect(18,13,345,29),"KLAX   /   "+(guest?Ui.T("Waypoint"):L(8))+"     "+(practice?L(9):"F6"),title);
+            if(Tile(378,11,121,B(0)))OpenReport();
+            if(Tile(505,11,86,LogWords.Text(0),toolsPage)){toolsPage=!toolsPage;logQuestion=0;}
+            if(Tile(597,11,50,"×")){panel=false;editId=0;logQuestion=0;toolsPage=false;}
             Fit(new Rect(12,47,640,24),Stats(),caption);
-            if(guest)GuestPanel();
+            if(toolsPage)ToolsPanel();
+            else if(guest)GuestPanel();
             else{
                 int wm=Mathf.Clamp(windMode.Value,0,2),pm=Mathf.Clamp(pace.Value,0,3);
                 if(Tile(18,82,207,L(10)+"   "+L(11+wm),wm!=0)){
@@ -71,16 +74,16 @@ namespace KLAX {
                 }
                 if(Tile(230,82,207,L(14)+"   "+new[]{"120–240",restMin+"–"+restMax,"45–105","25–75"}[pm]+" s"))pace.Value=(pm+1)%4;
                 if(Tile(442,82,205,L(15)+"   "+L(adaptive.Value?13:11),adaptive.Value))adaptive.Value=!adaptive.Value;
-                for(int j=0;j<12;j++){
-                    int id=page*12+j;float x=18+(j%2)*316,y=126+(j/2)*37;int mask=1<<id;
+                for(int j=0;j<10;j++){
+                    int id=page*10+j;if(id>=Dispatch.Names.Length)break;float x=18+(j%2)*316,y=131+(j/2)*43;int mask=1<<id;
                     string name=Local(Words.Heading(words,new Notice{Kind=id,Seconds=0})).Replace("00:00","").Trim();
                     bool on=(enabledEvents.Value&mask)!=0;
                     if(Tile(x,y,211,(on?"•  ":"–  ")+name,on))enabledEvents.Value^=mask;
                     if(Tile(x+215,y,94,L(9))&&Running)Practice(id);
                 }
-                if(Tile(18,365,192,"<   "+(page+1)+" / 2   >"))page=1-page;
+                if(Tile(18,365,192,"<   "+(page+1)+" / 3   >"))page=(page+1)%3;
                 if(Tile(217,365,205,L(16),pointers.Value))pointers.Value=!pointers.Value;
-                if(clock.Active){if(Tile(430,365,217,L(22)))Finish();}else Fit(new Rect(430,365,217,31),Words.Timer(Mathf.Max(0,Mathf.CeilToInt(clock.Remaining))),caption);
+                if(clock.Active){if(Tile(430,365,217,L(22))){manualEnd=true;Finish();}}else Fit(new Rect(430,365,217,31),Words.Timer(Mathf.Max(0,Mathf.CeilToInt(clock.Remaining))),caption);
             }
         }finally{GUI.matrix=mat;caption.fontSize=old;title.fontSize=oldTitle;}
         return true;
@@ -107,9 +110,11 @@ namespace KLAX {
             Fit(new Rect(242,165,380,50),Ui.T("Waypoint")+"   /   "+L(23),caption);return;
         }
         if(!cur.Pending){
+            Handheld.Field(new Rect(246,124,180,31),"klax-point",false);
+            GUI.SetNextControlName("klax-point");
             draft=GUI.TextField(new Rect(246,124,180,31),draft,5);
             if(Tile(432,124,198,L(17)))SendEdit(4,0,Vector2.zero);
-            for(int j=0;j<2;j++){
+            if(cur.Kind!=4)for(int j=0;j<2;j++){
                 int n=j==0?cur.Alt:cur.Speed;
                 Fit(new Rect(246,166+39*j,70,31),j==0?"ALT":"SPD",caption);
                 for(int i=0;i<=3;i++)if(Tile(320+78*i,166+j*39,73,i==0?"–":i.ToString(),n==i))SendEdit(2+j,i,Vector2.zero);

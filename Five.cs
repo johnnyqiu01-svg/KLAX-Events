@@ -22,10 +22,21 @@ namespace KLAX {
         pace=c.Bind("Shift","Pace",1,"0 relaxed, 1 configured (standard), 2 busy, 3 chaos");
         adaptive=c.Bind("Shift","Adaptive",true,"Wait briefly during heavy traffic");
         pointers=c.Bind("Shift","Pointers",true,"Show other controllers");
-        enabledEvents=c.Bind("Shift","Events",0xffffff,"Enabled event bits in dispatch order");
+        enabledEvents=c.Bind("Shift","Events",0x1ffffff,"Enabled event bits in dispatch order");
+        var generation=c.Bind("Shift","EventCount",24,"Last migrated event list");
+        if(generation.Value<25){
+            if(enabledEvents.Value==0xffffff)enabledEvents.Value=0x1ffffff;
+            generation.Value=25;
+        }
+        compact=c.Bind("Display","Compact",false,"Compact event banner");
+        chosen=c.Bind("Diagnostics","ChoiceRecorded",false,"A local logging choice was made on this installation.");
+        diagMode=c.Bind("Diagnostics","Mode",0,"Off by default. Choose logging with Logs or F6. 0 off, 1 basic.");
+        // Previous builds defaulted to 1. Never infer permission from this old setting.
+        if(!Decided||diagMode.Value!=1)diagMode.Value=0;
         var h=new Harmony("local.klax.monitor");
         Patch(h,realLand,"GoAround","MissedLog");
         Protect(h);
+        Monitor(h,typeof(IncomingLandingIndicator),"Start","TrackInbound",true);
     }
     static readonly Type realLand=Real("PatchLandCoroutine"),settings5=Real("Settings"),realPlugin=Real("Plugin"),safety=Real("SafetyDirector");
     static Type Real(string n){return Type.GetType("MiniRealisticAirways."+n+", MiniRealisticAirways",false);}
@@ -34,7 +45,7 @@ namespace KLAX {
     static readonly FieldInfo incidents=safety==null?null:safety.GetField("incidents",Any);
     static readonly MethodInfo caution=safety==null?null:safety.GetMethod("PlayCautionTone",Any);
     bool windSaved,windBefore,windOn,finalShown,practice;
-    float nextLines,loadDelay,nextBell;
+    float loadDelay,nextBell;
     int arrivals,releases,misses,totalEvents,lastQueue,acceptedLandings;
     float began;
     readonly Dictionary<int,float> goTime=new Dictionary<int,float>();
@@ -76,7 +87,7 @@ namespace KLAX {
     }
     void ShowFinal(){
         finalShown=true;panel=false;
-        Logger.LogInfo("Shift totals approaches="+acceptedLandings+" landed="+arrivals+" departures="+releases+" missed="+misses+" alignment="+nativeMiss+" scripted="+scriptedMiss+" early="+briefMiss);
+        if(Tracing)TraceInfo("Shift totals approaches="+acceptedLandings+" landed="+arrivals+" departures="+releases+" missed="+misses+" alignment="+nativeMiss+" scripted="+scriptedMiss+" early="+briefMiss);
     }
     void SetWind(bool enabled){
         if(!windSaved||disabledWind==null)return;
@@ -88,19 +99,10 @@ namespace KLAX {
     }
     void SyncWind(bool special){SetWind(windMode.Value==2||windMode.Value==1&&special);}
     void RestoreWind(){if(windSaved){SetWind(windBefore);windSaved=false;}}
-    void CleanLines(){
-        if(Time.unscaledTime<nextLines)return;nextLines=Time.unscaledTime+.1f;
-        var t=Type.GetType("MiniAirwaysBaseMod.ParallelApproachManager, MiniAirwaysBaseMod",false);
-        if(t==null)return;
-        var manager=t.GetProperty("Instance",Any).GetValue(null,null);
-        var f=t.GetField("_activePairLines",Any);
-        var lines=manager==null||f==null?null:f.GetValue(manager) as IDictionary;
-        if(lines!=null)foreach(var v in lines.Values){var l=v as LineRenderer;if(l)l.enabled=false;}
-    }
     bool hazardSent;
     void FiveUpdate(){
         if(!guest){if(hazardWarning&&!hazardSent)Bell();hazardSent=hazardWarning;}
-        if(Input.GetKeyDown(KeyCode.F6)&&!Room.Visible&&!level.ShowingPauseMenu&&!level.ShowingOptions){panel=!panel;editId=0;placing=false;}
+        if(Input.GetKeyDown(KeyCode.F6)&&!Room.Visible&&!level.ShowingPauseMenu&&!level.ShowingOptions){panel=!panel;editId=0;placing=false;logQuestion=0;toolsPage=false;}
         if(guest)return;
         SubscribeStats();
         if(AircraftManager.Instance)WatchTraffic();
@@ -114,8 +116,8 @@ namespace KLAX {
     }
     bool AdvanceClock(float dt){
         if(clock.Active)return clock.Due(dt);
-        if((enabledEvents.Value&0xffffff)==0)return false;
-        if(adaptive.Value&&clock.Remaining<=1&&AircraftManager.GetAircraft().Length>=10&&loadDelay<35){
+        if((enabledEvents.Value&0x1ffffff)==0)return false;
+        if(adaptive.Value&&clock.Remaining<=1&&loadDelay<35&&BusySector()){
             loadDelay+=dt;return false;
         }
         return clock.Due(dt);
@@ -124,7 +126,7 @@ namespace KLAX {
         loadDelay=0;
         for(int j=0;j<Dispatch.Names.Length*2;j++){
             clock.Begin();
-            if((enabledEvents.Value&(1<<(int)clock.Current))!=0){totalEvents++;return true;}
+            if((enabledEvents.Value&(1<<(int)clock.Current))!=0 && (j>=Dispatch.Names.Length || !adaptive.Value || !CapacityEvent(clock.Current) || !BusySector())){totalEvents++;return true;}
             clock.End();
         }
         return false;

@@ -29,12 +29,15 @@ namespace KLAX {
   }
   internal static string Timer(int t){return (t/60).ToString("00")+":"+(t%60).ToString("00");}
   internal static string Heading(string[] w,Notice n){
+    if(n.Kind==24)return Sector.Raw6(1)+"     "+Timer(n.Seconds);
     if(n.Kind>=16)return Locale5.Raw(n.Kind-16)+"     "+Timer(n.Seconds);
     return n.Kind<0?"KLAX   /   "+w[6]:w[n.Kind>=6?n.Kind+26:n.Kind]+"     "+Timer(n.Seconds);
   }
   internal static string Hint(string[] w,Notice n,bool guest){
     if(n.Kind<0)return guest?w[23]:w[7];
     if(n.Warn)return w[8];
+    if(n.Kind==18&&n.Stage==0)return (n.Delay>0?w[10]:w[15])+" 24R / 06L";
+    if(n.Kind==24)return Sector.Raw6(2)+"  "+n.Count+" / "+(3+n.Variant%2);
     if(n.Kind>=16)return Locale5.Brief(n,w);
     string cue=w[(n.Kind>=6?36:26)+n.Kind];
     string wait=n.Delay>0?"   T-"+Timer(n.Delay):"";
@@ -42,7 +45,8 @@ namespace KLAX {
     switch((Incident)n.Kind){
       case Incident.Wake:case Incident.Medical:
         return n.Stage==0?w[15]:n.Stage==3?w[12]+"   +3":n.Stage==2?w[14]+"   "+strip:cue;
-      case Incident.Quake:return cue+"   "+n.Count+"/2   /   "+(n.Stage==1?w[15]:n.Stage==2?w[14]:n.Stage==3?w[13]:w[10])+" "+strip+wait;
+      case Incident.Quake:if(n.Stage==3)return strip+" ✓   /   "+Sector.Raw6(3)+" "+SectorNames[(n.Strip+2)%4]+wait;
+      return cue+"   "+n.Count+"/2   /   "+(n.Stage==1?w[15]:n.Stage==2?w[14]:n.Stage==3?w[13]:w[10])+" "+strip+wait;
       case Incident.Shore:case Incident.Preference:return (n.Stage==2?"!   ":"")+cue+"   +"+n.Count;
       case Incident.Ocean:return (n.Stage==1?w[15]+"   /   ":"")+cue+wait;
       case Incident.Evening:return cue+"   "+n.Count+"/3";
@@ -52,7 +56,8 @@ namespace KLAX {
       case Incident.Inspection:return (n.Stage==0?w[10]:n.Stage==1?w[15]:w[14])+" "+strip+wait;
       case Incident.Wildfire:return (n.Stage==1?"":w[n.Stage==0?16:17]+"   /   ")+cue+"   "+n.Count+"/2";
       case Incident.Rush:return cue+"   "+n.Count+"/4"+(n.Delay>0?"   /   "+w[18]+" "+Timer(n.Delay):"");
-      case Incident.Fog:return cue+"   24L / 25R"+wait;
+      case Incident.Winds:return (n.Stage==1?w[15]+"  /  ":"")+cue+wait;
+      case Incident.Fog:return (n.Stage==1?w[15]+"  /  ":"")+cue+"   24L / 25R"+wait;
       default:return cue+wait;
     }
   }

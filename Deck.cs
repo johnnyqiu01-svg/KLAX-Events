@@ -5,36 +5,57 @@ namespace KLAX {
  public sealed partial class Sector {
     // These are small procedural scope symbols. All targets are host IDs or
     // runway indices, never arbitrary map coordinates in a network request.
-    readonly Texture2D[] symbols=new Texture2D[6];
+    static readonly Texture2D[] symbols=new Texture2D[15];
     Frame previousFrame;
     int dragId;
     Vector2 press;
-    Texture2D SymbolTexture(int kind){
-        if(symbols[kind])return symbols[kind];
-        // Rasterize the local symbol at high resolution once. White RGB
-        // even outside the shape avoids dark fringes in the smaller mip levels.
-        const int n=256;
-        var tex=new Texture2D(n,n,TextureFormat.RGBA32,true);
-        tex.filterMode=FilterMode.Trilinear;
+    static Color32[] SymbolPixels(int kind,int n){
         var pixels=new Color32[n*n];
         for(int i=0;i<pixels.Length;i++){
-            float x=Mathf.Abs((i%n+.5f)*2/n-1),y=(i/n+.5f)*2/n-1;
+            float x=System.Math.Abs((i%n+.5f)*2/n-1),y=(i/n+.5f)*2/n-1;
+            if(kind>=7){
+                // Three chevrons in one draw. Kind 7..10 altitude, 11..14 speed.
+                int value=(kind-7)%4;
+                float u=kind<11?x*2.1f:System.Math.Abs(y)*2.1f,v=kind<11?y*2.1f:((float)(i%n+.5f)*2/n-1)*2.1f;
+                byte alpha=0;
+                for(int j=1;j<=3;j++){
+                    float z=v-(j-2)*.76316f+.68f*u;
+                    if(u<.96f&&z>.08f&&z<.70f)alpha=(byte)(j<=value?255:56);
+                }
+                pixels[i]=new Color32(255,255,255,alpha);continue;
+            }
             bool on=kind==0?x*x+y*y<.94f:
-                kind==1?Mathf.Max(x,Mathf.Abs(y))<.94f:
+                kind==1?System.Math.Max(x,System.Math.Abs(y))<.94f:
                 kind==2?y>-.8f&&x<(.98f-y)*.54f:
-                kind==3?(x<.26f||Mathf.Abs(y)<.26f):
+                kind==3?(x<.26f||System.Math.Abs(y)<.26f):
+                kind==6?x<.96f&&y<.70f-.68f*x&&y>.08f-.68f*x:
                 kind==5?x<.82f&&y<.92f-1.86f*x&&y>-.08f-.96f*x:
                 (x<.103f&&y>-.87f&&y<.80f)||(x*x+(y-.8f)*(y-.8f)<.0106f)||
                 (x<.88f&&y<.34f-x*.59f&&y>.015f-x*.39f)||
                 (x<.39f&&y<-.47f-x*.55f&&y>-.75f-x*.27f);
             pixels[i]=new Color32(255,255,255,on?(byte)255:(byte)0);
         }
+        return pixels;
+    }
+    Texture2D SymbolTexture(int kind,Color32[] prepared=null){
+        if(symbols[kind])return symbols[kind];
+        // Rasterize the local symbol at high resolution once. White RGB
+        // even outside the shape avoids dark fringes in the smaller mip levels.
+        int n=kind>=7?128:256;
+        var tex=new Texture2D(n,n,TextureFormat.RGBA32,true);
+        tex.filterMode=FilterMode.Trilinear;
+        var pixels=prepared??SymbolPixels(kind,n);
         tex.wrapMode=TextureWrapMode.Clamp;tex.SetPixels32(pixels);tex.Apply(true,true);
         return symbols[kind]=tex;
     }
     void Icon(Vector2 p,float diameter,int kind,Color color,float angle=0){
+        if(angle==0){
+            GUI.color=color;
+            GUI.DrawTexture(Centered(p,diameter,diameter),SymbolTexture(kind));GUI.color=Color.white;
+            return;
+        }
         var old=GUI.matrix;
-        if(angle!=0)GUIUtility.RotateAroundPivot(angle,p);
+        GUIUtility.RotateAroundPivot(angle,p);
         GUI.color=color;
         GUI.DrawTexture(new Rect(p.x-diameter/2,p.y-diameter/2,diameter,diameter),SymbolTexture(kind));
         GUI.color=Color.white;GUI.matrix=old;
@@ -44,14 +65,7 @@ namespace KLAX {
     static readonly Color Mint=new Color(.66f,.93f,.58f);
     static readonly Color ClosedInk=new Color(.98f,.35f,.32f);
     Vector2 Plot(Track t){
-        var pos=new Vector2(t.X,t.Y);
-        if(previousFrame!=null && !remote.Paused){
-            foreach(var u in previousFrame.Planes)if(u.Id==t.Id&&u.State!=4){
-                var old=new Vector2(u.X,u.Y);
-                if((old-pos).sqrMagnitude<4)pos=Vector2.Lerp(old,pos,(Time.realtimeSinceStartup-received)/samplePeriod);
-                break;
-            }
-        }
+        var pos=Smoothed(t);
         var point=ScreenPoint(pos);
         // Show inbound aircraft beyond the current camera at the edge.
         // Keep their target inside the viewport for touch and mouse users.
@@ -81,10 +95,14 @@ namespace KLAX {
         return ground&&(remote.Held&(1<<(end/2)))!=0||(((ground?remote.Alert.Departures:remote.Closed)>>end)&1)!=0;
     }
     int ClosestEnd(Vector2 p,bool ground,float s,Track chosen,out float d){
-        int best=-1;d=SnapRadius(ground,false,s);
+        int best=-1;d=Mathf.Max(SnapRadius(ground,false,s),ground?18*s:12*s);
         for(int i=0;i<8;i++){
             float distance=Vector2.Distance(EndPoint(i,true),p);
             if(!ground)distance=Mathf.Min(distance,Vector2.Distance(EndPoint(i,false),p));
+            if(ground){
+                var x=EndPoint(i,true);var axis=EndPoint(i^1,true)-x;
+                distance=Mathf.Min(distance,Vector2.Distance(p,x+axis*Mathf.Clamp(Vector2.Dot(p-x,axis)/Mathf.Max(1,axis.sqrMagnitude),0,.42f)));
+            }
             if(distance<d){d=distance;best=ground?i:ApproachEnd(i,chosen);}
         }
         return best;
@@ -176,19 +194,19 @@ namespace KLAX {
         Icon(target,17*s,t.Shape,Color.white);Icon(target,12*s,t.Shape,Ink(t));
     }
     void LevelTicks(Track t,Vector2 p,float s){
-        for(int j=1;j<=Math.Max(t.Alt,t.Goal);j++){
-            Color color=t.Goal>0&&j>t.Goal?Gold:j>t.Alt?Mint:Color.white;
-            Fill(new Rect(p.x+14*s,p.y+(10-j*5)*s,4*s,3*s),color);
-        }
-        for(int j=1;j<=Math.Max(t.Speed,t.SpeedGoal);j++){
-            Color color=t.SpeedGoal>0&&j>t.SpeedGoal?Gold:j>t.Speed?Mint:new Color(.78f,.8f,.83f);
-            Fill(new Rect(p.x+(j*5-12)*s,p.y+14*s,3*s,3*s),color);
+        for(int k=0;k<2;k++){
+            int value=k==0?t.Alt:t.Speed,goal=k==0?t.Goal:t.SpeedGoal;
+            if(value==0&&goal==0)continue;
+            int lit=goal!=0&&Time.unscaledTime%1f<.5f?goal:value;
+            var q=p+(k==0?new Vector2(-10,12.2f):new Vector2(12.8f,10))*s;
+            Icon(q,15.96f*s,7+4*k+Mathf.Clamp(lit,0,3),Color.white);
         }
     }
     int deckStops;
     void DrawDeck(float s){
-        var e=Event.current;var mouse=e.mousePosition;
-        bool blocked=placing||!FreshRadar||remote.Paused||!guestReady||(controls&&controls.Contains(mouse));
+        var e=Event.current;if(e.type==EventType.Layout)return;
+        var mouse=e.mousePosition;
+        bool blocked=ReportPaused||placing||!FreshRadar||remote.Paused||!guestReady||(controls&&controls.Contains(mouse));
         bool down=e.type==EventType.MouseDown&&e.button==0&&!blocked;
         bool up=e.type==EventType.MouseUp&&e.button==0;
         if(e.type==EventType.MouseDown&&e.button==1&&!blocked){
@@ -231,8 +249,9 @@ namespace KLAX {
         if(!chosen.Selectable)trayFor=0;
         float nearest=19*s,nearFix=SnapRadius(false,true,s);
         if(paint){
-            tags.Clear();
-            for(int i=0;i<2;i++)if((remote.Pairs&(1<<i))!=0){
+            BeginLabels(s);
+            GuestPairs(s);
+            for(int i=0;i<2;i++)if(skipPairVisual&&(remote.Pairs&(1<<i))!=0){
                 for(int j=4*i;j<4*i+2;j++){
                     var a=EndPoint(j,false);
                     var d=EndPoint(j+2,false)-a;
@@ -260,15 +279,17 @@ namespace KLAX {
             }
         }
         foreach(var t in remote.Planes){
+            if(t.State==7){if(paint)ArrivalCue(t,s);continue;}
             bool queued=t.State==4;
-            var p=queued?SlotPoint(t,index++,count,s):Plot(t);
+            var p=queued?SlotPoint(t,index++,count,s):paint?plotted[t.Id]:Plot(t);
             bool selected=t.Id==selectedPlane;
             if(selected)from=p;
             float d=Vector2.Distance(mouse,p);
             if(t.Selectable&&d<nearest){nearest=d;pick=t.Id;}
             if(!paint)continue;
             bool over=!blocked&&!railMoving&&d<16*s&&selectedPlane==0&&t.Selectable;
-            if(over||selected&&!held||ShowingRoute(t.Id))DrawTrail(t,p,s);
+            if((t.FinalPath==null||!FreshRadar)&&(over||selected&&!held||ShowingRoute(t.Id)))DrawTrail(t,p,s);
+            if(t.ProtectedStrip!=0&&FreshRadar)ParallelMark(p,s,t.State==6);
             if(t.State==6){Icon(p,16*s,4,Lit(t)?StopColor:Color.gray,t.Angle);continue;}
             if(queued){
                 float size=Mathf.Min(gap,Mathf.Max(42*s,gap*.75f));
@@ -292,17 +313,17 @@ namespace KLAX {
             float diameter=(selected||over?36:outgoing?31:32)*s;
             float tilt=outgoing?0:45;
             int shape=outgoing?t.Shape:1;
-            Color edge=selected||over?Color.white:t.State==2?Mint:outgoing?Ink(t):new Color(.79f,.79f,.8f);
+            Color edge=selected||over?Color.white:t.State==2?new Color(.65f,.65f,.65f):outgoing?Ink(t):new Color(.79f,.79f,.8f);
             if(Lit(t))edge=StopColor;
             Icon(p,diameter,shape,edge,tilt);
             Icon(p,diameter-5*s,shape,Slate,tilt);
-            Icon(p,diameter*.62f,4,t.State==0?Color.gray:Color.white,t.Angle);
+            Icon(p,diameter*.62f,4,t.State==0?Color.gray:Color.white,SmoothedAngle(t));
             if(t.State==1||t.State==2||t.State==3){
                 var delta=ScreenPoint(new Vector2(t.X,t.Y))-p;
                 if(delta.sqrMagnitude>64*s*s)Icon(p+delta.normalized*19*s,9*s,2,Color.white,Bearing(delta));
             }
             LevelTicks(t,p,s*1.23f);
-            if((showCalls||selected||over)&&!string.IsNullOrEmpty(t.Call))Tag(p,s,t.Call,outgoing?Gold:Cyan);
+            if((showCalls||selected||over)&&!string.IsNullOrEmpty(t.Call))Tag(t.Id,p,s,t.Call,outgoing?Gold:Cyan);
         }
         if(!blocked&&HoldFix(s,mouse,pick,onBar))return;
         if(paint)hoverId=blocked||railMoving?0:pick;
@@ -360,7 +381,7 @@ namespace KLAX {
                         Fill(box,PanelColor);Fit(box,text,caption);
                     }
                     if(click){
-                        if(end>=0){if(!closed)Issue(ground?5:7,end);else selectedPlane=0;}
+                        if(end>=0){if(!closed)Issue(ground?5:7,end);else{feedbackCall=chosen.Call;Feedback(ground&&(remote.Held&(1<<(end/2)))!=0?12:6);selectedPlane=0;}}
                         else Issue(chosen.State==2?9:6,waypoint);
                         e.Use();return;
                     }

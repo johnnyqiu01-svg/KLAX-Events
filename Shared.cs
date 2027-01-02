@@ -5,15 +5,31 @@ using System.Collections.Generic;
 using UnityEngine;
 namespace KLAX {
  public sealed partial class Sector {
-    float samplePeriod=.1f,nextPointer,routeEnd;
-    int routed,sideStamp;
+    float samplePeriod=.1f,nextPointer;
+    int sideStamp;
     bool FreshRadar {get{return Connected&&Time.realtimeSinceStartup-received<.7f;}}
-    bool ShowingRoute(int id){return id!=0&&id==routed&&Time.unscaledTime<routeEnd;}
-    int PreviewTarget {get{return selectedPlane!=0?selectedPlane:ShowingRoute(routed)?routed:hoverId;}}
-    void Confirmed(){
-        if(inFlightOrder!=2&&inFlightOrder!=3&&inFlightOrder!=5){
-            routed=inFlightId;routeEnd=Time.unscaledTime+3;nextQuery=0;previewId=0;
+    struct RouteEcho {
+        internal float[] Points;
+        internal float Start,Fade;
+    }
+    readonly Dictionary<int,RouteEcho> echoes=new Dictionary<int,RouteEcho>();
+    bool ShowingRoute(int id){
+        RouteEcho e;
+        return FreshRadar&&echoes.TryGetValue(id,out e)&&Time.unscaledTime-e.Start<.5f+e.Fade;
+    }
+    int PreviewTarget {get{return selectedPlane!=0?selectedPlane:hoverId;}}
+    void Confirmed(float[] route,float rate){
+        if(inFlightOrder==2||inFlightOrder==3||inFlightOrder==5)return;
+        if(previewId==inFlightId)previewId=0;
+        nextQuery=0;
+        echoes.Remove(inFlightId);
+        if(route==null)return;
+        if(echoes.Count>=64){
+            int oldest=0;float first=float.PositiveInfinity;
+            foreach(var kv in echoes)if(kv.Value.Start<first){first=kv.Value.Start;oldest=kv.Key;}
+            echoes.Remove(oldest);
         }
+        echoes[inFlightId]=new RouteEcho{Points=route,Start=Time.unscaledTime,Fade=1.5f/rate};
     }
     class CursorState {
         internal int Id,Kind,Stamp;
@@ -29,7 +45,7 @@ namespace KLAX {
     }}
     void ResetShared(){
         ResetAlarms();CancelHold();cursors.Clear();pings.Clear();handoffs.Clear();details.Clear();
-        routed=editId=lastQueue=0;placing=false;lastMeta=null;lastMetaSeq=0;nextMeta=0;lastEdit=0;
+        echoes.Clear();editId=lastQueue=controllerId=0;claimUntil=0;notices.Clear();placing=false;lastMeta=null;lastMetaSeq=0;nextMeta=0;lastEdit=0;
     }
     static byte[] Side(int kind,long session,int stamp,Action<BinaryWriter> append){
         using(var s=new MemoryStream())using(var w=new BinaryWriter(s)){
@@ -37,7 +53,7 @@ namespace KLAX {
         }
     }
     void UpdatePointers(){
-        if(link==null||Room.Visible||panel||(guest?!FreshRadar:link.Count==0))return;
+        if(link==null||ReportPaused||Room.Visible||panel||(guest?!FreshRadar:link.Count==0))return;
         var mouse=Input.mousePosition;
         int kind=Input.GetMouseButtonDown(2)||Input.GetKeyDown(KeyCode.P)?1:Input.GetKeyDown(KeyCode.H)?2:0;
         if(kind==0&&Time.unscaledTime<nextPointer)return;
@@ -45,6 +61,8 @@ namespace KLAX {
         nextPointer=Time.unscaledTime+.083f;
         var loc=(Vector2)cam.ScreenToWorldPoint(mouse);
         int id=guest?selectedPlane:hostPick;
+        if(id!=0){controllerId=id;claimUntil=Time.unscaledTime+.65f;}
+        else if(kind==0&&Time.unscaledTime<claimUntil)id=controllerId;
         if(guest&&kind==0&&id==0&&railBox.Contains(new Vector2(mouse.x,Screen.height-mouse.y)))kind=4;
         if(kind==2){
             if(guest&&id==0)id=hoverId;
@@ -86,7 +104,9 @@ namespace KLAX {
             if(r==null||r.ReadInt64()!=(guest?remote.Shift:shift))return;
             int seq=r.ReadInt32(),now=guest?remote.Seq:serial;
             if(seq<1||seq<now-10||seq>now+(guest?5:0))return;
-            if(type==10&&guest&&data.Length==30){ReadAlarm(r);return;}
+            if(type==12&&guest&&data.Length==21){ackId=r.ReadInt32();return;}
+            if(type==11&&!guest&&data.Length==22){ReportRequest(p,r.ReadInt32(),r.ReadBoolean());return;}
+            if(type==10&&guest&&(data.Length==30||data.Length==34)){ReadAlarm(r);return;}
             if(type==6&&data.Length==38){
                 int src=r.ReadInt32();
                 var c=new CursorState{Stamp=r.ReadInt32(),Kind=r.ReadByte(),Id=r.ReadInt32(),Point=new Vector2(r.ReadSingle(),r.ReadSingle())};
@@ -100,7 +120,7 @@ namespace KLAX {
                 }
                 Remember(src,c);
             }else if(guest&&type==7)ReadFixes(r,seq);
-            else if(!guest&&type==8&&seq>p.EditStamp&&Time.unscaledTime>=p.EditAfter){
+            else if(!guest&&!ReportPaused&&type==8&&seq>p.EditStamp&&Time.unscaledTime>=p.EditAfter){
                 p.EditStamp=seq;p.EditAfter=Time.unscaledTime+.12f;
                 bool ok=AcceptEdit(r);link.Send(Side(9,shift,seq,w=>w.Write(ok)),true,false,p);
             }else if(guest&&type==9&&seq==lastEdit){editResult=r.ReadBoolean()?1:-1;editUntil=Time.unscaledTime+2;}
@@ -116,12 +136,12 @@ namespace KLAX {
         pos=Vector2.zero;queue=false;
         if(id==0)return false;
         if(guest){
-            var t=Array.Find(remote.Planes,x=>x.Id==id);if(t.Id==0)return false;
+            var t=Array.Find(remote.Planes,x=>x.Id==id);if(t.Id==0||t.State==7)return false;
             queue=t.State==4;pos=queue?SlotPoint(t,0,ApronCount(remote),s):Plot(t);return true;
         }
-        var a=AircraftManager.GetAircraft().FirstOrDefault(x=>x&&x.GetInstanceID()==id);
-        if(a){pos=ScreenPoint(a.transform.position);return true;}
-        var task=FindObjectsOfType<TakeoffTask>().FirstOrDefault(x=>x&&x.GetInstanceID()==id);
+        foreach(var a in picture)if(a&&a.GetInstanceID()==id){pos=ScreenPoint(a.transform.position);return true;}
+        var mgr=TakeoffTaskManager.Instance;
+        var task=mgr?mgr.Aprons.Where(v=>v).Select(v=>v.takeoffTask).FirstOrDefault(x=>x&&x.GetInstanceID()==id):null;
         if(!task)return false;
         queue=true;pos=new Vector2(task.transform.position.x,Screen.height-task.transform.position.y);return true;
     }
@@ -169,7 +189,7 @@ namespace KLAX {
           case (int)Incident.Fog:return n.Stage<2&&(r==0||r==3);
           case (int)Incident.Inspection:return n.Stage<2&&n.Strip==r;
           case (int)Incident.Quake:return n.Count<2&&(n.Stage==3?(n.Strip+2)%4==r:n.Stage<2&&n.Strip==r);
-          case (int)Incident.Ocean:return n.Stage<2;
+          case (int)Incident.Ocean:return n.Stage<2&&(r<2||i%2==1);
           case (int)Incident.PresidentialOut:return n.Stage==0&&r==0;
           default:return false;
         }
@@ -181,33 +201,33 @@ namespace KLAX {
             bool noL=(land&(1<<i))!=0,noT=(take&(1<<i))!=0;
             bool wait=(hold&(1<<(i/2)))!=0,occupied=(used&(1<<(i/2)))!=0;
             bool forecast=Planned(n,i);
-            if(!noL&&!noT&&!wait&&!occupied&&!forecast&&!(recentDenial>Time.unscaledTime&&deniedStrip==i/2))continue;
-            var d=AlongEnd(i);var p=EndPoint(i,true)-d*12*s;
-            bool limited=noL!=noT;
-            bool drag=guest&&dragId!=0;
-            bool departure=guest&&remote.Planes.Any(t=>t.Id==dragId&&t.State==4);
-            bool stop=noL&&noT||limited&&(!drag||(departure?noT:noL));
-            // The command overlay already marks its blocked ends at the snap point.
+            bool advise=(((guest?remote.Advice:adviceStrips)>>(i/2))&1)!=0;
+            if(!noL&&!noT&&!wait&&!occupied&&!forecast&&!advise)continue;
+            var end=EndPoint(i,true);var d=(EndPoint(i^1,true)-end).normalized;var p=end-d*12*s;
+            bool drag=guest?dragId!=0:hostPick!=0;
+            bool departure=guest?drag&&Array.Exists(remote.Planes,t=>t.Id==dragId&&t.State==4):TakeoffTask.CurrentCommandingTakeoffTask!=null;
+            bool stop=drag?(departure?noT||wait:noL):noL&&noT||wait;
             bool marked=(deckStops&(1<<i))!=0;
             if(stop&&!marked)EndGlyph(i,p,s,true,false,StopColor);
-            if(wait||forecast||limited||recentDenial>Time.unscaledTime&&deniedStrip==i/2){
-                EndGlyph(i,p-(stop&&!marked?d*12*s:Vector2.zero),s,false,false,StopColor);
-            }else if(!stop&&occupied)Icon(p,5*s,0,Gold);
+            else if(!stop&&forecast)EndGlyph(i,p,s,false,false,StopColor);
+            else if(!stop&&advise)EndGlyph(i,p,s,false,false,Gold);
+            else if(!stop&&(occupied||noL!=noT))Icon(p,5*s,0,Gold);
             if(Vector2.Distance(Event.current.mousePosition,p)>14*s)continue;
             string msg=EndName(i);
             if(noL||noT)msg+="   "+(noL?Ui.T("Landing"):"")+" "+(noT?Ui.T("Takeoff"):"")+" ×";
+            if(advise&&!wait)msg+="   "+Ui.T("Landing")+" !";
             if(wait&&!noT)msg+="   "+Ui.T("Takeoff")+" / "+Ui.T("Waiting");
-            if(forecast)msg+="   "+Local(words[14])+"  "+(n.Delay>0?Words.Timer(n.Delay):Ui.T("Waiting"));
-            else if((noL||noT)&&n.Kind>=0)msg+="  "+Words.Timer(n.Kind==(int)Incident.Quake&&n.Stage==2?n.Delay:n.Seconds);
+            if(forecast)msg+="   "+(n.Kind==1?Ui.T("Landing")+" ":n.Kind==9?Ui.T(i<4?"Takeoff":"Landing")+" ":"")+Local(words[14])+"  "+(n.Delay>0?Words.Timer(n.Delay):Ui.T("Waiting"));
+            else if((noL||noT)&&n.Kind>=0&&n.Kind!=18)msg+="  "+Words.Timer(n.Kind==(int)Incident.Quake&&n.Stage==2?n.Delay:n.Seconds);
             var hint=Centered(p+Vector2.up*31*s,268*s,20*s);Fill(hint,PanelColor);Fit(hint,msg,caption);
         }
     }
     void SharedHud(float s,Notice n){
         ScopeCues(s);
-        if(guest&&!FreshRadar)Fit(Centered(new Vector2(Screen.width*.5f,98*s),200*s,22*s),Ui.T("Waiting"),title);
+        // DrawSix owns the connection status area.
         StripCues(s,n);
         if(!guest&&goTime.Count!=0){
-            foreach(var a in AircraftManager.GetAircraft()){
+            foreach(var a in picture){
                 float until;int id;
                 if(!a||!goTime.TryGetValue(id=a.GetInstanceID(),out until)||until<=Time.unscaledTime)continue;
                 var box=Centered(ScreenPoint(a.transform.position)+Vector2.up*30*s,86*s,17*s);
@@ -215,7 +235,7 @@ namespace KLAX {
             }
         }
         if(guest){
-            foreach(var t in remote.Planes)if(t.Warning!=0||t.Flags!=0){
+            foreach(var t in remote.Planes)if(t.State!=7&&(t.Warning!=0||t.Flags!=0)){
                 var p=Plot(t);var label=Centered(p+Vector2.up*30*s,86*s,17*s);
                 Fill(label,PanelColor);Fit(label,t.Warning==0?(t.Flags==8?"BND":AlertText(t.Flags&7)):AlertText(t.Warning),caption);
                 Fill(new Rect(label.x,label.yMax,label.width,2*s),Lit(t)?StopColor:Slate);

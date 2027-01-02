@@ -54,7 +54,7 @@ namespace KLAX {
         var slots=manager&&manager.Aprons!=null?manager.Aprons.Where(a=>a&&a.Interactable&&a.gameObject.activeInHierarchy)
             .OrderBy(a=>a.transform.position.x).ToArray():new Apron[0];
         int i=0;
-        foreach(var task in FindObjectsOfType<TakeoffTask>().Where(WaitingTask).OrderBy(t=>t.apron.transform.position.x).ThenBy(t=>t.apron.GetInstanceID())){
+        foreach(var task in slots.Select(a=>a.takeoffTask).Where(WaitingTask).OrderBy(t=>t.apron.transform.position.x).ThenBy(t=>t.apron.GetInstanceID())){
             int index=Array.IndexOf(slots,task.apron);
             bool fixedSlot=index>=0&&slots.Length<=64;
             var t=Symbol(task.GetInstanceID(),task.color,(int)task.shapeCode,
@@ -73,9 +73,9 @@ namespace KLAX {
            (WaypointPropsManager.Instance&&WaypointPropsManager.Instance.HasPlacingProps))return 1;
         var hostPoint=TakeoffTask.CurrentCommandingTakeoffPoint;
         var hostRunway=TakeoffTask.CurrentCommandingRunway;
-        var task=FindObjectsOfType<TakeoffTask>().FirstOrDefault(x=>WaitingTask(x)&&x.GetInstanceID()==q.Id);
+        var task=TakeoffTaskManager.Instance.Aprons.Where(v=>v).Select(v=>v.takeoffTask).FirstOrDefault(x=>WaitingTask(x)&&x.GetInstanceID()==q.Id);
         if(!task)return 3;
-        if(UnsafeRelease(r))return 1;
+        if(UnsafeRelease(r))return 12;
         var point=start?r.TakeoffStart:r.TakeoffEnd;
         if(!point)return 2;
         // The apron can be refilled synchronously before OnPointUp returns.
@@ -126,6 +126,19 @@ namespace KLAX {
     }
     Track DescribePlane(Aircraft a){
         var t=Symbol(a.GetInstanceID(),a.color,(int)a.shapeCode,a.transform.position);
+        if(BeforeEntry(a)){
+            t.State=7;t.Call="";var p=cam.WorldToViewportPoint(a.transform.position);
+            t.X=Mathf.Clamp01(p.x);t.Y=Mathf.Clamp01(p.y);
+            IncomingLandingIndicator marker;
+            if(indicators.TryGetValue(t.Id,out marker)&&marker&&marker.timeText){
+                t.Call=marker.timeText.text??"";
+                t.X=Mathf.Clamp01(marker.transform.position.x/Screen.width);
+                t.Y=Mathf.Clamp01(marker.transform.position.y/Screen.height);
+            }
+            return t;
+        }
+        protectedPlanes.TryGetValue(t.Id,out t.ProtectedStrip);
+        if(a.state==Aircraft.State.Landing)t.FinalPath=FinalPath(a);
         t.Warning=WarningFor(a);ReadBlink(a,ref t);
         if(a.state==Aircraft.State.TouchedDown){t.State=6;t.Angle=a.heading;t.Call=a.callsign;return t;}
         t.Call=a.callsign;t.Angle=a.heading;t.State=FlightMode(a);
@@ -163,18 +176,19 @@ namespace KLAX {
         if(!Running)return 4;
         float now=Time.realtimeSinceStartup;
         if(now<p.NextOrder)return 1;
-        p.NextOrder=now+.15f;
+        p.NextOrder=now+.07f;
         if(q.Order==5){
             try{return ClearTakeoff(q);}
             catch(Exception e){Logger.LogWarning("Takeoff declined. "+e.Message);return 2;}
         }
         var a=AircraftManager.GetAircraft().FirstOrDefault(v=>v && v.GetInstanceID()==q.Id);
-        if(!a)return 2;
+        if(!a||BeforeEntry(a))return 3;
         float until;
         if(SilentFlight(a))return 9;
         if(a.inCommand||a==Aircraft.CurrentCommandingAircraft||
             (orders.TryGetValue(q.Id,out until)&&until>now&&controllers[q.Id]!=p))return 1;
         try{
+            commandAircraft=a;
             var t=DescribePlane(a);
             if(!t.Selectable)return 2;
             switch(q.Order){
@@ -192,7 +206,12 @@ namespace KLAX {
               case 1:case 7:
                 if(t.State!=1&&t.State!=2)return 2;
                 if(q.Order==7 && ((Closed()>>q.Value)&1)!=0)return 6;
-                if(!Approach(a,strips[q.Order==1?q.Value:q.Value/2],q.Order==1?-1:q.Value%2))return 7;
+                if(!Approach(a,strips[q.Order==1?q.Value:q.Value/2],q.Order==1?-1:q.Value%2)){
+                    int why;
+                    if(goTime.ContainsKey(q.Id)&&goTime[q.Id]>now+3.7f&&goReason.TryGetValue(q.Id,out why))
+                        return why==2?13:why==3?14:why==4?6:why==5?12:7;
+                    return 7;
+                }
                 break;
               case 6:case 9:
                 if((q.Order==9)!=(t.State==2))return 2;
@@ -204,12 +223,12 @@ namespace KLAX {
                 }else if(!Route(a,fix))return 2;
                 break;
               case 2:
-                if(t.Goal==0||Math.Abs(q.Value-t.Goal)!=1)return 2;
+                if(t.Goal==0||Math.Abs(q.Value-t.Goal)!=1)return 13;
                 (q.Value>t.Goal?climb:descend).Invoke(a.GetComponent(altitudeType),null);
                 if(Step(goalAltitude.GetValue(a.GetComponent(altitudeType)))!=q.Value)return 2;
                 break;
               case 3:
-                if(t.SpeedGoal==0||Math.Abs(q.Value-t.SpeedGoal)!=1||q.Value>t.MaxSpeed)return 2;
+                if(t.SpeedGoal==0||Math.Abs(q.Value-t.SpeedGoal)!=1||q.Value>t.MaxSpeed)return 14;
                 (q.Value>t.SpeedGoal?faster:slower).Invoke(a.GetComponent(speedType),null);
                 if(Step(speedGoal.Invoke(a.GetComponent(speedType),null))!=q.Value)return 2;
                 break;

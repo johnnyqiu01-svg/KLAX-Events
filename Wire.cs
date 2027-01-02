@@ -12,11 +12,12 @@ namespace KLAX {
     public float X,Y,Angle,Radius;
     public int Id,State,Alt,Goal,Speed,SpeedGoal,MaxSpeed;
     public byte R,G,B,Shape;
-    public byte Warning,Blink,Flags;
+    public byte Warning,Blink,Flags,ProtectedStrip;
     public bool HasExit;
     public float ExitX,ExitY;
     public bool Selectable {get{return State>=1 && State<=5;}}
     public string Call;
+    public short[] FinalPath;
  }
  // All simulation decisions stay on the host. Frames are self-contained and
  // carry numbers, never translated UI strings, game objects or remote code.
@@ -24,7 +25,9 @@ namespace KLAX {
     public long Shift;
     public int Slots,WindMode,Occupied,Events,Landings,Departures,Misses,Alerts;
     public bool WindOn;
-    public int Held,Final;
+    public int Held,Final,Advice,PairFocus,EndCode,EndKind;
+    public float Seconds,PairProgress;
+    public bool Selecting,Reporting;
     public int Seq,Closed,Wind,Day,Pairs,Low;
     public float Hand;
     public bool Paused,BothEnds;
@@ -38,7 +41,7 @@ namespace KLAX {
     public int Seq,Id,Order,Value;
  }
  internal static class Wire {
-    const int Magic=0x0C414C4B;
+    const int Magic=0x0F414C4B;
     internal const int Max=12288;
     internal static byte[] Hello=BitConverter.GetBytes(Magic);
     internal static bool Greeting(byte[] b){return b.Length==4 && BitConverter.ToInt32(b,0)==Magic;}
@@ -73,17 +76,32 @@ namespace KLAX {
             }
         }
     }
-    internal static byte[] Receipt(Request q,int result){
+    // Successful route orders carry the displayed host geometry in the
+    // same reliable acknowledgement. A late hover response cannot replace it.
+    internal static byte[] Receipt(Request q,int result,float[] route=null,float rate=1){
         using(var s=new MemoryStream())using(var w=new BinaryWriter(s)){
-            Header(w,3,q.Shift,q.Seq);w.Write((byte)result);return s.ToArray();
+            Header(w,3,q.Shift,q.Seq);w.Write((byte)result);
+            if(result==0&&route!=null){
+                if(route.Length<4||route.Length>96||route.Length%2!=0)throw new InvalidDataException();
+                w.Write((byte)(route.Length/2));w.Write(rate);
+                foreach(var v in route)w.Write(v);
+            }
+            return s.ToArray();
         }
     }
-    internal static int ReadReceipt(byte[] b,long shift,int seq){
-        if(b.Length!=18)return -1;
-        using(var r=Open(b,3)){
+    internal static int ReadReceipt(byte[] b,long shift,int seq,out float[] route,out float rate){
+        route=null;rate=1;
+        if(b.Length!=18&&(b.Length<39||b.Length>407||(b.Length-23)%8!=0))return -1;
+        try{using(var r=Open(b,3)){
             if(r==null||r.ReadInt64()!=shift||r.ReadInt32()!=seq)return -1;
-            int result=r.ReadByte();return result<12?result:-1;
-        }
+            int result=r.ReadByte();
+            if(b.Length==18)return result<15?result:-1;
+            if(result!=0||r.ReadByte()!=(b.Length-23)/8)return -1;
+            rate=Number(r,.01f,32);
+            var data=new float[(b.Length-23)/4];
+            for(int i=0;i<data.Length;i++)data[i]=Number(r);
+            route=data;return result;
+        }}catch(InvalidDataException){return -1;}
     }
     // Preview traffic has its own sequence and never acknowledges or
     // consumes an instruction. A reply contains at most 48 world positions.
@@ -115,11 +133,16 @@ namespace KLAX {
     internal static bool Fresh(Request q,long shift,int seq,int last){
         return q!=null && q.Shift==shift && q.Seq>last && q.Seq<=seq && q.Seq>seq-10;
     }
+    [ThreadStatic] static byte[] frameBuffer,callBytes;
     internal static byte[] Encode(Frame f){
-        using(var s=new MemoryStream())using(var w=new BinaryWriter(s)){
+        if(frameBuffer==null){frameBuffer=new byte[Max];callBytes=new byte[20];}
+        using(var s=new MemoryStream(frameBuffer))using(var w=new BinaryWriter(s)){
+            s.SetLength(0);
             Header(w,1,f.Shift,f.Seq);
             w.Write((byte)f.Slots);w.Write((byte)f.WindMode);w.Write(f.WindOn);w.Write((byte)f.Occupied);
             w.Write(f.Events);w.Write(f.Landings);w.Write(f.Departures);w.Write(f.Misses);w.Write(f.Alerts);w.Write((byte)f.Held);w.Write((byte)f.Final);
+            w.Write((byte)f.Advice);w.Write(f.Selecting);w.Write((byte)f.PairFocus);w.Write(f.PairProgress);
+            w.Write(f.Reporting);w.Write(f.Seconds);w.Write((byte)f.EndCode);w.Write((byte)f.EndKind);
             w.Write(f.Paused);w.Write(f.BothEnds);w.Write((byte)f.Closed);w.Write((ushort)f.Wind);w.Write((ushort)f.Day);w.Write(f.Hand);w.Write((byte)f.Pairs);w.Write((byte)f.Low);
             w.Write(f.X);w.Write(f.Y);w.Write(f.HalfWidth);w.Write(f.HalfHeight);
             var n=f.Alert;
@@ -136,13 +159,20 @@ namespace KLAX {
             }
             w.Write((byte)f.Planes.Length);
             foreach(var p in f.Planes){
-                w.Write(p.Id);w.Write(p.X);w.Write(p.Y);w.Write(p.Angle);w.Write((byte)p.State);w.Write(p.Warning);w.Write(p.Blink);w.Write(p.Flags);
+                w.Write(p.Id);w.Write(p.X);w.Write(p.Y);w.Write(p.Angle);w.Write((byte)p.State);w.Write(p.Warning);w.Write(p.Blink);w.Write(p.Flags);w.Write(p.ProtectedStrip);
+                if(p.State==2||p.ProtectedStrip!=0&&p.State==0){
+                    int count=p.FinalPath==null?0:p.FinalPath.Length;
+                    if(count>24||count%2!=0)throw new InvalidDataException();
+                    w.Write((byte)count);
+                    for(int j=0;j<count;j++)w.Write(p.FinalPath[j]);
+                }
                 w.Write(p.R);w.Write(p.G);w.Write(p.B);w.Write(p.Shape);
                 w.Write((byte)p.Alt);w.Write((byte)p.Goal);w.Write((byte)p.Speed);w.Write((byte)p.SpeedGoal);
                 w.Write((byte)p.MaxSpeed);w.Write(p.HasExit);
                 if(p.HasExit){w.Write(p.ExitX);w.Write(p.ExitY);}
-                byte[] bytes=Encoding.ASCII.GetBytes(p.Call??"");
-                int len=Math.Min(20,bytes.Length);w.Write((byte)len);w.Write(bytes,0,len);
+                string call=p.Call??"";
+                int len=Encoding.ASCII.GetBytes(call,0,Math.Min(20,call.Length),callBytes,0);
+                w.Write((byte)len);w.Write(callBytes,0,len);
             }
             return s.ToArray();
         }
@@ -151,7 +181,9 @@ namespace KLAX {
         try{using(var r=Open(b,1)){
             if(r==null)return null;
             var f=new Frame{Shift=r.ReadInt64(),Seq=r.ReadInt32(),Slots=Check(r.ReadByte(),0,64),WindMode=Check(r.ReadByte(),0,2),WindOn=r.ReadBoolean(),Occupied=r.ReadByte(),
-                Events=r.ReadInt32(),Landings=r.ReadInt32(),Departures=r.ReadInt32(),Misses=r.ReadInt32(),Alerts=r.ReadInt32(),Held=Check(r.ReadByte(),0,15),Final=Check(r.ReadByte(),0,15),Paused=r.ReadBoolean(),BothEnds=r.ReadBoolean(),Closed=r.ReadByte(),Wind=Check(r.ReadUInt16(),0,360),Day=r.ReadUInt16(),Hand=Number(r,0,360),Pairs=Check(r.ReadByte(),0,3),Low=Check(r.ReadByte(),0,64),
+                Events=r.ReadInt32(),Landings=r.ReadInt32(),Departures=r.ReadInt32(),Misses=r.ReadInt32(),Alerts=r.ReadInt32(),Held=Check(r.ReadByte(),0,15),Final=Check(r.ReadByte(),0,15),
+                Advice=Check(r.ReadByte(),0,15),Selecting=r.ReadBoolean(),PairFocus=Check(r.ReadByte(),0,4),PairProgress=Number(r,0,1),
+                Reporting=r.ReadBoolean(),Seconds=Number(r,0,10000000),EndCode=Check(r.ReadByte(),0,4),EndKind=Check(r.ReadByte(),0,24),Paused=r.ReadBoolean(),BothEnds=r.ReadBoolean(),Closed=r.ReadByte(),Wind=Check(r.ReadUInt16(),0,360),Day=r.ReadUInt16(),Hand=Number(r,0,360),Pairs=Check(r.ReadByte(),0,3),Low=Check(r.ReadByte(),0,64),
                 X=Number(r),Y=Number(r),HalfWidth=Number(r,1,60),HalfHeight=Number(r,1,20)};
             if(f.Shift<=0||f.Seq<=0)return null;
             var n=new Notice{Kind=Check(r.ReadSByte(),-2,Dispatch.Names.Length-1),Stage=Check(r.ReadByte(),0,4),Seconds=r.ReadByte(),
@@ -170,7 +202,16 @@ namespace KLAX {
             }
             f.Planes=new Track[Check(r.ReadByte(),0,64)];
             for(int i=0;i<f.Planes.Length;i++){
-                Track p=new Track{Id=r.ReadInt32(),X=Number(r),Y=Number(r),Angle=Number(r,-720,720),State=Check(r.ReadByte(),0,6),Warning=r.ReadByte(),Blink=r.ReadByte(),Flags=r.ReadByte()};
+                Track p=new Track{Id=r.ReadInt32(),X=Number(r),Y=Number(r),Angle=Number(r,-720,720),State=Check(r.ReadByte(),0,7),Warning=r.ReadByte(),Blink=r.ReadByte(),Flags=r.ReadByte(),ProtectedStrip=(byte)Check(r.ReadByte(),0,4)};
+                if(p.ProtectedStrip!=0&&((f.Pairs&(1<<((p.ProtectedStrip-1)/2)))==0||(p.State!=2&&p.State!=6&&p.State!=0)))return null;
+                if(p.State==2||p.ProtectedStrip!=0&&p.State==0){
+                    int count=Check(r.ReadByte(),0,24);
+                    if(count%2!=0)return null;
+                    if(count!=0){
+                        p.FinalPath=new short[count];
+                        for(int j=0;j<count;j++)p.FinalPath[j]=(short)Check(r.ReadInt16(),-12800,12800);
+                    }
+                }
                 p.R=r.ReadByte();p.G=r.ReadByte();p.B=r.ReadByte();p.Shape=r.ReadByte();
                 if(p.Id==0||p.Shape>3)return null;
                 p.Alt=Check(r.ReadByte(),0,3);p.Goal=Check(r.ReadByte(),0,3);

@@ -14,13 +14,14 @@ namespace KLAX {
         internal int Last,LastPreview,SideStamp,EditStamp;
         internal float EditAfter,ShareAfter;
         internal float NextPreview;
+        internal int ReportId;internal bool Released;
         internal bool Active {get{return Time.realtimeSinceStartup-Seen<4;}}
     }
     readonly Dictionary<ulong,Peer> peers=new Dictionary<ulong,Peer>();
     readonly IntPtr[] buffer=new IntPtr[24];
     Callback<SteamNetworkingMessagesSessionRequest_t> callback;
     float nextPing;
-    internal int Count {get{return peers.Values.Count(p=>p.Active);}}
+    internal int Count {get{int count=0;foreach(var p in peers.Values)if(p.Active)count++;return count;}}
     internal SteamLink(string ids,bool guest){
         if(!SteamManager.Initialized||!SteamUser.BLoggedOn())throw new InvalidOperationException("Steam is offline.");
         foreach(string item in ids.Split(',')){
