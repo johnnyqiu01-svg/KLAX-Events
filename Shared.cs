@@ -15,7 +15,7 @@ namespace KLAX {
     readonly Dictionary<int,RouteEcho> echoes=new Dictionary<int,RouteEcho>();
     bool ShowingRoute(int id){
         RouteEcho e;
-        return FreshRadar&&echoes.TryGetValue(id,out e)&&Time.unscaledTime-e.Start<.5f+e.Fade;
+        return FreshRadar&&echoes.TryGetValue(id,out e)&&Time.unscaledTime-e.Start<.22f+e.Fade;
     }
     int PreviewTarget {get{return selectedPlane!=0?selectedPlane:hoverId;}}
     void Confirmed(float[] route,float rate){
@@ -29,12 +29,13 @@ namespace KLAX {
             foreach(var kv in echoes)if(kv.Value.Start<first){first=kv.Value.Start;oldest=kv.Key;}
             echoes.Remove(oldest);
         }
-        echoes[inFlightId]=new RouteEcho{Points=route,Start=Time.unscaledTime,Fade=1.5f/rate};
+        echoes[inFlightId]=new RouteEcho{Points=route,Start=Time.unscaledTime,Fade=.58f/Mathf.Max(1,rate)};
     }
     class CursorState {
         internal int Id,Kind,Stamp;
+        internal bool Drag;internal Track Symbol;
         internal Vector2 Point;
-        internal float Expire;
+        internal float Expire,Arrived,Duration;internal Vector2 From;
     }
     readonly Dictionary<int,CursorState> cursors=new Dictionary<int,CursorState>();
     readonly Dictionary<int,CursorState> pings=new Dictionary<int,CursorState>();
@@ -44,7 +45,7 @@ namespace KLAX {
         return a?a.GetInstanceID():t?t.GetInstanceID():0;
     }}
     void ResetShared(){
-        ResetAlarms();CancelHold();cursors.Clear();pings.Clear();handoffs.Clear();details.Clear();
+        pointerOrder.Clear();ResetAlarms();CancelHold();cursors.Clear();pings.Clear();handoffs.Clear();details.Clear();
         echoes.Clear();editId=lastQueue=controllerId=0;claimUntil=0;notices.Clear();placing=false;lastMeta=null;lastMetaSeq=0;nextMeta=0;lastEdit=0;
     }
     static byte[] Side(int kind,long session,int stamp,Action<BinaryWriter> append){
@@ -76,6 +77,11 @@ namespace KLAX {
         }
         if(!pointers.Value&&kind==0){id=0;kind=4;}
         var state=new CursorState{Point=loc,Id=id,Kind=kind,Stamp=++sideStamp};
+        if(kind==0&&pointers.Value){
+            var task=TakeoffTask.CurrentCommandingTakeoffTask;
+            if(!guest&&task){state.Id=task.GetInstanceID();state.Drag=true;state.Symbol=Symbol(state.Id,task.color,(int)task.shapeCode,loc);}
+            else if(guest&&dragId!=0)foreach(var t in remote.Planes)if(t.State==4&&t.Id==dragId){state.Drag=true;state.Symbol=t;break;}
+        }
         if(kind==2||kind==3)Remember(0,state);
         SendPointer(0,state,null);
     }
@@ -83,17 +89,29 @@ namespace KLAX {
         int seq=guest?remote.Seq:serial;
         if(seq<=0)return;
         var packet=Side(6,guest?remote.Shift:shift,seq,w=>{
-            w.Write(source);w.Write(c.Stamp);w.Write((byte)c.Kind);w.Write(c.Id);w.Write(c.Point.x);w.Write(c.Point.y);
+            w.Write(source);w.Write(c.Stamp);w.Write((byte)c.Kind);w.Write(c.Id);w.Write(c.Point.x);w.Write(c.Point.y);w.Write(c.Drag);w.Write(c.Symbol.R);w.Write(c.Symbol.G);w.Write(c.Symbol.B);w.Write(c.Symbol.Shape);
         });
         link.Send(packet,c.Kind>=1&&c.Kind<=3,false,null,except);
     }
     void Remember(int source,CursorState c){
+        if(c.Kind==0||c.Kind==4){
+            int stamp;
+            if(pointerOrder.TryGetValue(source,out stamp)&&stamp>=c.Stamp)return;
+            if(pointerOrder.Count>=32)pointerOrder.Clear();
+            pointerOrder[source]=c.Stamp;
+        }
         if(c.Kind==4){cursors.Remove(source);return;}
         if(c.Kind==3){handoffs.Remove(c.Id);return;}
         var map=c.Kind==0?cursors:c.Kind==1?pings:handoffs;
         int key=c.Kind==2?c.Id:source;
         CursorState prev;
-        if(c.Kind==0&&map.TryGetValue(key,out prev)&&prev.Expire>Time.unscaledTime&&prev.Stamp>=c.Stamp)return;
+        if(c.Kind==0){
+            c.Arrived=Time.unscaledTime;c.From=c.Point;
+            if(map.TryGetValue(key,out prev)&&prev.Expire>c.Arrived&&prev.Drag==c.Drag&&(!c.Drag||prev.Id==c.Id)){
+                c.From=PointerAt(prev,c.Arrived);
+                c.Duration=Mathf.Clamp((c.Arrived-prev.Arrived)*.85f,.045f,.115f);
+            }
+        }
         if(map.Count>=64)map.Clear();
         c.Expire=Time.unscaledTime+(c.Kind==2?9:c.Kind==1?2:.48f);map[key]=c;
     }
@@ -104,13 +122,15 @@ namespace KLAX {
             if(r==null||r.ReadInt64()!=(guest?remote.Shift:shift))return;
             int seq=r.ReadInt32(),now=guest?remote.Seq:serial;
             if(seq<1||seq<now-10||seq>now+(guest?5:0))return;
+            if(type==13&&!guest&&data.Length==17){ResendDetails(p);return;}
             if(type==12&&guest&&data.Length==21){ackId=r.ReadInt32();return;}
             if(type==11&&!guest&&data.Length==22){ReportRequest(p,r.ReadInt32(),r.ReadBoolean());return;}
             if(type==10&&guest&&(data.Length==30||data.Length==34)){ReadAlarm(r);return;}
-            if(type==6&&data.Length==38){
+            if(type==6&&data.Length==43){
                 int src=r.ReadInt32();
                 var c=new CursorState{Stamp=r.ReadInt32(),Kind=r.ReadByte(),Id=r.ReadInt32(),Point=new Vector2(r.ReadSingle(),r.ReadSingle())};
-                if(c.Kind>4||!(c.Point.sqrMagnitude<10000))return;
+                c.Drag=r.ReadBoolean();c.Symbol=new Track{R=r.ReadByte(),G=r.ReadByte(),B=r.ReadByte(),Shape=r.ReadByte()};
+                if(c.Symbol.Shape>3||c.Kind>4||!(c.Point.sqrMagnitude<10000))return;
                 if(!guest){
                     if(c.Stamp<=p.SideStamp||c.Kind!=0&&c.Kind!=4&&Time.unscaledTime<p.ShareAfter)return;
                     p.SideStamp=c.Stamp;if(c.Kind>0&&c.Kind<4)p.ShareAfter=Time.unscaledTime+.35f;
@@ -122,8 +142,8 @@ namespace KLAX {
             }else if(guest&&type==7)ReadFixes(r,seq);
             else if(!guest&&!ReportPaused&&type==8&&seq>p.EditStamp&&Time.unscaledTime>=p.EditAfter){
                 p.EditStamp=seq;p.EditAfter=Time.unscaledTime+.12f;
-                bool ok=AcceptEdit(r);link.Send(Side(9,shift,seq,w=>w.Write(ok)),true,false,p);
-            }else if(guest&&type==9&&seq==lastEdit){editResult=r.ReadBoolean()?1:-1;editUntil=Time.unscaledTime+2;}
+                bool ok=AcceptEdit(r);if(ok){nextMeta=0;lastMeta=null;metaDue=true;}link.Send(Side(9,shift,seq,w=>w.Write(ok)),true,false,p);
+            }else if(guest&&type==9&&seq==lastEdit){editResult=r.ReadBoolean()?1:-1;if(editResult==1){waitingDetails=true;detailRequest=Time.realtimeSinceStartup+.28f;}editUntil=Time.unscaledTime+2;}
         }}catch(IOException){}catch(Exception e){Logger.LogWarning("Ignored invalid radar detail "+e.Message);}
     }
     static Rect Centered(Vector2 p,float w,float h){return new Rect(p.x-w*.5f,p.y-h*.5f,w,h);}
@@ -149,7 +169,7 @@ namespace KLAX {
         if(Event.current.type!=EventType.Repaint)return;
         foreach(var c in cursors.Values){
             if(!pointers.Value||c.Expire<Time.unscaledTime)continue;
-            Vector2 pt=ScreenPoint(c.Point),at;bool queue;
+            Vector2 pt=ScreenPoint(PointerAt(c,Time.unscaledTime)),at;bool queue;
             Color ink=new Color(.67f,.94f,1,.72f);
             if(Locate(c.Id,s,out at,out queue)){
                 for(int i=0;i<4;i++){
@@ -157,7 +177,10 @@ namespace KLAX {
                     Stroke(corner,corner+Vector2.right*(i<2?7:-7)*s,1.7f*s,ink);
                     Stroke(corner,corner+Vector2.up*(i%2==0?7:-7)*s,1.7f*s,ink);
                 }
-                if(queue)Icon(pt,19*s,4,ink);
+                if(queue&&!c.Drag)Icon(pt,19*s,4,ink);
+            }
+            if(c.Drag){
+                Icon(pt,33*s,c.Symbol.Shape,Ink(c.Symbol));Icon(pt,27*s,c.Symbol.Shape,Slate);Icon(pt,19*s,4,Color.white);
             }
             Stroke(pt,pt+new Vector2(3,12)*s,2*s,ink);Stroke(pt,pt+new Vector2(10,7)*s,2*s,ink);
         }
@@ -177,19 +200,20 @@ namespace KLAX {
         var d=AlongEnd(i);float size=GlyphSize(s)*(chosen?1.25f:1f);
         float angle=Mathf.Atan2(d.x,-d.y)*Mathf.Rad2Deg;
         if(stop){
-            Icon(p,size+2*s,3,Slate,45);Icon(p,size,3,StopColor,45);
+            Icon(p,size+2*s,3,Slate,45);Icon(p,size,3,ink,45);
         }else{
             Icon(p,size+2*s,2,Slate,angle);Icon(p,size,2,ink,angle);
         }
     }
-    static bool Planned(Notice n,int i){
+    bool Planned(Notice n,int i){
         int r=i/2;
         switch(n.Kind){
-          case (int)Incident.Winds:return n.Stage<2&&i%2==0;
+          case (int)Incident.Winds:return n.Stage<2&&EastEnd(i);
           case (int)Incident.Fog:return n.Stage<2&&(r==0||r==3);
+          case (int)Incident.Debris:
           case (int)Incident.Inspection:return n.Stage<2&&n.Strip==r;
           case (int)Incident.Quake:return n.Count<2&&(n.Stage==3?(n.Strip+2)%4==r:n.Stage<2&&n.Strip==r);
-          case (int)Incident.Ocean:return n.Stage<2&&(r<2||i%2==1);
+          case (int)Incident.Ocean:return n.Stage<2&&(r<2?EastEnd(i):!EastEnd(i));
           case (int)Incident.PresidentialOut:return n.Stage==0&&r==0;
           default:return false;
         }
@@ -206,11 +230,13 @@ namespace KLAX {
             var end=EndPoint(i,true);var d=(EndPoint(i^1,true)-end).normalized;var p=end-d*12*s;
             bool drag=guest?dragId!=0:hostPick!=0;
             bool departure=guest?drag&&Array.Exists(remote.Planes,t=>t.Id==dragId&&t.State==4):TakeoffTask.CurrentCommandingTakeoffTask!=null;
-            bool stop=drag?(departure?noT||wait:noL):noL&&noT||wait;
+            bool ocean=n.Kind==(int)Incident.Ocean&&n.Stage==2;
+            bool stop=drag?(departure?noT:noL):ocean?noL&&noT:noL||noT;
             bool marked=(deckStops&(1<<i))!=0;
             if(stop&&!marked)EndGlyph(i,p,s,true,false,StopColor);
-            else if(!stop&&forecast)EndGlyph(i,p,s,false,false,StopColor);
-            else if(!stop&&advise)EndGlyph(i,p,s,false,false,Gold);
+            else if(!stop&&forecast&&!marked)EndGlyph(i,p,s,false,false,Gold);
+            else if(!stop&&!marked&&advise)EndGlyph(i,p,s,true,false,Gold);
+            else if(!stop&&!marked&&ocean)EndGlyph(i,p,s,false,false,noL?Gold:Mint);
             else if(!stop&&(occupied||noL!=noT))Icon(p,5*s,0,Gold);
             if(Vector2.Distance(Event.current.mousePosition,p)>14*s)continue;
             string msg=EndName(i);
@@ -225,7 +251,7 @@ namespace KLAX {
     void SharedHud(float s,Notice n){
         ScopeCues(s);
         // DrawSix owns the connection status area.
-        StripCues(s,n);
+        StripCues(s,n);RefusalCue(s);
         if(!guest&&goTime.Count!=0){
             foreach(var a in picture){
                 float until;int id;
@@ -236,7 +262,7 @@ namespace KLAX {
         }
         if(guest){
             foreach(var t in remote.Planes)if(t.State!=7&&(t.Warning!=0||t.Flags!=0)){
-                var p=Plot(t);var label=Centered(p+Vector2.up*30*s,86*s,17*s);
+                var p=Plot(t);var label=Centered(p+Vector2.up*(t.Native!=0||t.Id==n.Target?53:30)*s,86*s,17*s);
                 Fill(label,PanelColor);Fit(label,t.Warning==0?(t.Flags==8?"BND":AlertText(t.Flags&7)):AlertText(t.Warning),caption);
                 Fill(new Rect(label.x,label.yMax,label.width,2*s),Lit(t)?StopColor:Slate);
             }

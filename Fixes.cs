@@ -83,9 +83,15 @@ namespace KLAX {
             var f=new FixInfo{Id=r.ReadInt32(),Kind=r.ReadByte(),Pos=new Vector2(r.ReadSingle(),r.ReadSingle()),Pending=r.ReadBoolean(),
                 Alt=r.ReadByte(),Speed=r.ReadByte(),Next=r.ReadInt32(),Heading=r.ReadInt16(),Count=r.ReadByte()};
             int size=r.ReadByte();if(size>20||f.Id==0||f.Kind>4||f.Kind==4&&(f.Next<0||f.Next>8)||!(f.Pos.sqrMagnitude<65536)||f.Speed>3||f.Alt>3)return;
-            f.Name=SafeName(Encoding.UTF8.GetString(r.ReadBytes(size)));incoming.Add(f);
+            var bytes=r.ReadBytes(size);if(bytes.Length!=size)return;f.Name=SafeName(Encoding.UTF8.GetString(bytes));incoming.Add(f);
         }
-        lastMetaSeq=seq;details.Clear();foreach(var f in incoming)details[f.Id]=f;
+        if(r.BaseStream.Position!=r.BaseStream.Length)return;
+        lastMetaSeq=seq;waitingDetails=false;
+        details.Clear();foreach(var f in incoming)details[f.Id]=f;
+        FixInfo current;
+        if(holdingFix!=0&&(!details.TryGetValue(holdingFix,out current)||current.Pending||current.Count!=0||
+            Vector2.Distance(liftHere,ScreenPoint(current.Pos))>16*ScopeScale))CancelHold();
+        if(placing&&editMode==1&&!details.ContainsKey(editId))placing=false;
     }
     void SendEdit(int action,int value,Vector2 pos){
         if(!FreshRadar||link==null||lastEdit>=remote.Seq)return;

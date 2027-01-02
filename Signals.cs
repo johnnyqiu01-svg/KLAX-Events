@@ -43,7 +43,9 @@ namespace KLAX {
     static void SendCaution(){
         var s=currentSector;if(OurSector(s))s.SendAlarm(11,0,0,0,false,false);
     }
+    float alertCrowdedUntil;
     void SendAlarm(int kind,byte variant,byte voice,float wait,bool a,bool b){
+        alertCrowdedUntil=Time.unscaledTime+2;
         if(serial<1||link==null||link.Count==0)return;
         try{
             var packet=AlarmPacket(shift,serial,++soundNumber,kind,variant,voice,wait,a,b);
@@ -59,6 +61,7 @@ namespace KLAX {
         return Side(10,session,seq,w=>{w.Write(number);w.Write((byte)kind);w.Write(variant);w.Write(voice);w.Write(wait);w.Write(a);w.Write(b);});
     }
     void ReadAlarm(BinaryReader r){
+        alertCrowdedUntil=Time.unscaledTime+2;
         int n=r.ReadInt32(),k=r.ReadByte(),v=r.ReadByte(),voice=r.ReadByte();
         float wait=r.ReadSingle();bool a=r.ReadBoolean(),b=r.ReadBoolean();
         if(n<=heardNumber||k>11||v>32||voice>3||!(wait>=0&&wait<=15)||!FreshRadar||remote.Paused)return;

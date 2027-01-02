@@ -22,7 +22,7 @@ namespace KLAX {
     float[] path;
     bool adjusted;
     void ResetGestures(){
-        hoverId=previewId=lastPreview=askedSeq=inFlightId=0;
+        hoverId=previewId=lastPreview=askedSeq=inFlightId=previewFocus=0;expireFocus=0;lastSnap=-1;
         previewUntil=nextQuery=sendAfter=0;
         adjusted=railMoving=secondTap=false;dragId=0;path=null;buffered.Clear();
     }
@@ -66,7 +66,9 @@ namespace KLAX {
             var input=Array.Find(remote.Planes,x=>x.Id==id);
             if(input.Selectable&&input.State!=4)ApplyFlightKeys(input,FlightMask());
         }
-        id=PreviewTarget;if(id==0||ShowingRoute(id))return;
+        id=PreviewTarget;
+        if(id!=previewFocus){previewFocus=id;expireFocus=Time.realtimeSinceStartup+.9f;nextQuery=0;previewId=0;}
+        if(id==0||ShowingRoute(id)||Time.realtimeSinceStartup>=expireFocus)return;
         var t=Array.Find(remote.Planes,x=>x.Id==id);
         if(!t.Selectable||t.State==4)return;
         if(link==null||!Connected||dragId!=0||t.State==5||askedSeq==remote.Seq||Time.realtimeSinceStartup<nextQuery)return;
@@ -125,7 +127,7 @@ namespace KLAX {
             if(!Connected)return;
             int id=Wire.PreviewID(b,remote.Shift,remote.Seq,lastPreview,true,out stamp,out xy);
             if(id==0||id!=PreviewTarget)return;
-            lastPreview=stamp;path=xy;previewId=id;previewUntil=Time.realtimeSinceStartup+.85f;
+            lastPreview=stamp;path=xy;previewId=id;previewUntil=Mathf.Min(expireFocus,Time.realtimeSinceStartup+.75f);
         }else if(peer.Active&&Running&&link!=null&&Time.realtimeSinceStartup>=peer.NextPreview){
             int id=Wire.PreviewID(b,shift,serial,peer.LastPreview,false,out stamp,out xy);
             if(id==0)return;
@@ -142,7 +144,7 @@ namespace KLAX {
         if(ShowingRoute(t.Id)){
             var e=echoes[t.Id];line=e.Points;
             float age=Time.unscaledTime-e.Start;
-            alpha=age<.5f?1-Mathf.Pow(1-age*2,2):Mathf.Pow(Mathf.Clamp01(1-(age-.5f)/e.Fade),2);
+            alpha=age<.22f?1-Mathf.Pow(1-age/.22f,2):Mathf.Pow(Mathf.Clamp01(1-(age-.22f)/e.Fade),2);
         }else if(!FreshRadar||line==null||previewId!=t.Id||Time.realtimeSinceStartup>=previewUntil)return;
         // Trim the portion already flown as the next radar updates arrive.
         float nearest=float.PositiveInfinity;int at=0;
@@ -152,10 +154,12 @@ namespace KLAX {
         }
         if(nearest>1)return;
         float gap=Mathf.Max(11*s,.50f*PixelsPerUnit),next=22*s;
+        float room=(t.State==5||t.State==3&&NearDeparture(new Vector2(t.X,t.Y)))?DeparturePreview*PixelsPerUnit:float.MaxValue;
         for(int i=at+2;i<line.Length;i+=2){
             var target=ScreenPoint(new Vector2(line[i],line[i+1]));
             var d=target-p;float len=d.magnitude;
-            if(len>Screen.width*.35f)break;
+            if(len>Screen.width*.35f||room<=0)break;
+            if(len>room){d=d.normalized*room;len=room;}room-=len;
             if(len<.001f)continue;
             while(next<len){
                 Icon(p+d*(next/len),8*s,5,new Color(1,1,1,alpha),Bearing(d));

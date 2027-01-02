@@ -117,9 +117,12 @@ namespace KLAX {
         exclusions.Add(new Rect(0,Screen.height-239*s,154*s,239*s));
         if(guest){
             exclusions.Add(railBox);exclusions.Add(tapBox);
+            foreach(var w in remote.Fixes)Reserve(ScreenPoint(new Vector2(w.X,w.Y)),9*s);
             foreach(var t in remote.Planes){
                 if(t.State==4||t.State==7)continue;
                 Vector2 p=Plot(t);plotted[t.Id]=p;
+                if(t.Warning!=0||t.Flags!=0)exclusions.Add(Centered(p+Vector2.up*(t.Native!=0||t.Id==remote.Alert.Target?53:30)*s,88*s,19*s));
+                if(t.Native!=0)exclusions.Add(Centered(p+new Vector2(0,32*s),70*s,19*s));
                 Reserve(p,(t.ProtectedStrip!=0?22:19)*s);
             }
         }else foreach(var a in picture){
@@ -130,7 +133,7 @@ namespace KLAX {
         int kind=guest?remote.Alert.Kind:clock!=null&&clock.Active?(int)clock.Current:-1;
         if(kind>=0||!guest&&intro>0)exclusions.Add(new Rect(Screen.width*.135f,0,Screen.width*.73f,79*s));
         if(kind==2||kind==18){
-            if(guest?remote.Marks.Length==3:generated>0)
+            if(guest?remote.Marks.Length==3:kind==2||generated>0)
                 for(int i=0;i<3;i++)Reserve(ScreenPoint(tracks[i]),Mathf.Max((i==0?31:21)*s,protectedRadius[i]*PixelsPerUnit));
         }else if(kind>=0&&radius>0)Reserve(ScreenPoint(zone),Mathf.Max(19*s,radius*PixelsPerUnit));
     }
@@ -138,7 +141,7 @@ namespace KLAX {
         int preferred;
         corners.TryGetValue(id,out preferred);
         Rect best=new Rect();float cost=float.MaxValue;
-        for(int i=-1;i<8;i++){
+        for(int i=-1;i<12;i++){
             int k=i<0?preferred:i;
             if(i==preferred)continue;
             float x=(k&2)==0?p.x+21*s:p.x-21*s-width;
@@ -146,6 +149,10 @@ namespace KLAX {
             if(k>=4){
                 x=p.x-width*.5f+((k&2)==0?0:width*.42f);
                 y=p.y+((k&1)==0?-50:32)*s;
+            }
+            if(k>=8){
+                x=(k&2)==0?p.x+25*s:p.x-width-25*s;
+                y=p.y+((k&1)==0?-11:39)*s;
             }
             Rect r=new Rect(Mathf.Clamp(x,0,Screen.width-width),Mathf.Clamp(y,0,Screen.height-18*s),width,18*s);
             float penalty=0;
@@ -165,7 +172,7 @@ namespace KLAX {
     float bannerWidth,headingWidth;
     bool compactRow;
     void Banner(float s,Notice n){
-        bool shortRow=compact.Value;
+        bool shortRow=compact.Value||Time.unscaledTime<alertCrowdedUntil;
         if(eventTitle==null||bannerLang!=language||bannerFont!=caption.fontSize||compactRow!=shortRow||
            n.Kind!=bannerState.Kind||n.Stage!=bannerState.Stage||n.Warn!=bannerState.Warn||n.Delay!=bannerState.Delay||
            n.Count!=bannerState.Count||n.Strip!=bannerState.Strip||n.Variant!=bannerState.Variant||

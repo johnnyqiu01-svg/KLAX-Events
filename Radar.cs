@@ -125,7 +125,7 @@ namespace KLAX {
     static readonly Color Gold=new Color(1,.77f,.34f);
     static readonly string[] results={"Accepted","Busy","Declined","Expired","Paused","No reply","Declined","Landing","Climb first","Declined","Busy","Expired"};
     string Reason(int result){
-        return result==13?"ALT ×":result==14?"SPD ×":result==12?Ui.T("Landing")+" / "+Ui.T("Waiting"):result==6?Local(words[14]):result==7?Ui.T("Landing")+" ×":result==9?"NORDO":Ui.T(results[Mathf.Clamp(result,0,11)]);
+        return result==15?V(5):result==12?V(6):result==13?"ALT ×":result==14?"SPD ×":result==6?Local(words[14]):result==7?Ui.T("Landing")+" ×":result==9?"NORDO":Ui.T(results[Mathf.Clamp(result,0,11)]);
     }
     string OrderStatus(){
         if(buffered.Count>0&&awaiting==0)return Ui.T("Waiting");
@@ -170,6 +170,11 @@ namespace KLAX {
             if(hostWidth<=span)GUI.Label(bar,hostLine,caption);else Fit(bar,hostLine,caption);
             HostLabels(s);return;
         }
+        if(guest&&!Connected&&!string.IsNullOrEmpty(Room.Peers)&&Time.realtimeSinceStartup-lastFresh>1.2f){
+            var button=Centered(new Vector2(Screen.width*.5f,Screen.height-79*s),182*s,32*s);
+            Fill(button,PanelColor);
+            if(GUI.Button(button,B(17)+"  >",caption)){Reconnect();return;}
+        }
         string status=networkError?words[25]:guest?(!guestReady||!Connected?(remote==null?words[24]:words[22]):
             remote.Selecting?L(23):remote.Paused?words[21]:""):(link==null?0:link.Count).ToString()+"  F9";
         string line=Local((guest?words[20]:words[19])+"   /   "+status);
@@ -192,10 +197,10 @@ namespace KLAX {
         if(!guest){if(mode=="host")HostLabels(s);return;}
         if(Connected)DrawDeck(s);
     }
-    static float ScopeScale {get{return Mathf.Clamp(Mathf.Min(Screen.height/900f,Screen.width/1440f),.8f,4f);}}
+    static float ScopeScale {get{return Mathf.Clamp(Mathf.Min(Screen.height/900f,Screen.width/1440f),.87f,4f);}}
     void OnGUI(){
         if(failed){DrawFinal();return;}
-        if(!level||!cam||level.ShowingPauseMenu||level.ShowingOptions||(!guest && clock==null))return;
+        if(!level||!cam||(UpgradeManager.Instance&&UpgradeManager.Instance.HasShowingUpgradePanel)||level.ShowingPauseMenu||level.ShowingOptions||(!guest && clock==null))return;
         if(!guest&&!panel&&!reporting&&Event.current.type!=EventType.Repaint)return;
         float s=ScopeScale;
         var prev=GUI.color;
@@ -205,6 +210,7 @@ namespace KLAX {
             if(reporting){ReportWindow();return;}
             if(Room.Visible){dragId=0;return;}
             if(!PairSelection&&DrawPanel(s))return;
+            if(guest&&Connected&&Event.current.type==EventType.Repaint)ShowWeather();
             deckStops=0;
             if(guest||mode=="host"||networkError)DrawStation(s);
             if(Event.current.type!=EventType.Repaint)return;
@@ -213,7 +219,7 @@ namespace KLAX {
             DrawSix(s);
             if(guest&&!Connected)return;
             var n=guest?remote.Alert:LocalNotice();
-            SharedHud(s,n);DrawExit(s,n);
+            DrawSeven(s,n);SharedHud(s,n);DrawExit(s,n);
             if(n.Points>0){
                 var score=new Rect(8*s,Screen.height-40*s,82*s,26*s);
                 Fill(score,PanelColor);Fit(score,"KLAX +"+n.Points,caption);

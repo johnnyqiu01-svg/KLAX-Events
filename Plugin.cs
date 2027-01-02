@@ -6,7 +6,7 @@ using BepInEx;
 using UnityEngine;
 
 namespace KLAX {
- [BepInPlugin("local.klax.events","KLAX Events","1.6.2.6")]
+ [BepInPlugin("local.klax.events","KLAX Events","1.6.2.7")]
  public sealed class Plugin : BaseUnityPlugin {
     void Awake(){
         Sector.Logger=Logger; Sector.Configure(Config);
@@ -59,6 +59,7 @@ namespace KLAX {
     void Awake(){useGUILayout=false;}
     void OnDisable(){ ResetScene(); }
     void ResetScene(){
+        RestoreFrameBudget();
         StopSix();
         lowExit=null;nextExitCheck=0;
         if(controls)Destroy(controls.gameObject);
@@ -90,6 +91,7 @@ namespace KLAX {
         if(Tracing)TraceInfo("Camera "+cam.orthographicSize+" to "+cameraLimit);
         foreach(var r in strips) if(Tracing)TraceInfo("Runway "+r.nominalHeading+r.LeftRright+" at "+r.transform.position+" starts "+r.PILSStart.position+" / "+r.TakeoffStart.transform.position);
         StartStation();InitFive();InitSix();
+        LimitCatchUp();
         StartCoroutine(WarmRadar());
         if(guest)return;
         clock=new Dispatch(Environment.TickCount,firstMin,firstMax,restMin,restMax);
@@ -166,6 +168,7 @@ namespace KLAX {
             if(clock==null && !guest) { Attach(); return; }
             // A tween may run before Update. Cap the outgoing radar view too.
             ClampView();
+            ReadWeather();
             if(guest||mode=="host")StationUpdate();
             SixUpdate();
             if(ReportPaused)return;
@@ -191,7 +194,7 @@ namespace KLAX {
     }
     // The stock airspace card also raises the inbound growth ceiling.
     // Clamp after its tween so repeated upgrades cannot expose the map edge.
-    void LateUpdate(){ClampView();UpdateControls();if(ReportPaused&&!guest)PauseReports();}
+    void LateUpdate(){ClampView();UpdateControls();ClipDepartures();if(ReportPaused&&!guest)PauseReports();}
     void ClampView(){
         if(failed||clock==null||guest||!level||!cam||cameraLimit<=0)return;
         if(level.MaximumCameraSizeByInbound>cameraLimit)level.MaximumCameraSizeByInbound=cameraLimit;
@@ -204,9 +207,11 @@ namespace KLAX {
         if(Tracing)TraceInfo("Expanded camera "+cam.orthographicSize);
     }
     void Change(Runway r,bool landStart,bool landEnd,bool takeStart,bool takeEnd){
+        if(Logging)Record("restriction "+clock.Current+" strip="+Array.IndexOf(strips,r)+" land="+(landStart?"1":"0")+(landEnd?"1":"0")+" takeoff="+(takeStart?"1":"0")+(takeEnd?"1":"0"));
         bool ls=r.DisablePILSStart,le=r.DisablePILSEnd,ts=r.DisableTakeoffStart,te=r.DisableTakeoffEnd;
         undo.Add(delegate{
             if(!r)return;
+            if(Logging)Record("restore strip="+Array.IndexOf(strips,r));
             if(landStart)r.DisablePILSStart=ls;
             if(landEnd)r.DisablePILSEnd=le;
             if(takeStart)r.DisableTakeoffStart=ts;
@@ -216,7 +221,10 @@ namespace KLAX {
         r.DisableTakeoffStart|=takeStart;r.DisableTakeoffEnd|=takeEnd;
     }
     void Restore(){
-        for(int i=undo.Count-1;i>=0;i--) undo[i]();
+        for(int i=undo.Count-1;i>=0;i--){
+            try{undo[i]();}catch(Exception e){Logger.LogWarning("Event cleanup "+e.GetType().Name);}
+        }
+        vipRelease=null;safeActivated=false;refusedEnd=-1;
         ResetExtra();
         undo.Clear(); inside.Clear(); radius=0;entered.Clear();hazardWarning=changed=false;generated=0;nextFlight=0;
     }
@@ -278,15 +286,18 @@ namespace KLAX {
         return false;
     }
     void StartIncident(){
-        BeginSix();intro=0;
+        BeginSix();intro=0;safeActivated=false;
+        if(Moving(clock.Current)&&!SafeMoving(clock.Current,9)){Record("moving entry deferred");Finish();return;}
         if((int)clock.Current>=16){StartSpecial();return;}
         if((int)clock.Current>=6){BeginExtra();return;}
         switch(clock.Current){
             case Incident.Winds: detail="Prepare for ocean-side approaches";break;
             case Incident.Fog: detail="Fog bank inbound   /   Plan inner arrivals";break;
-            case Incident.Presidential: if(!Busy(strips[0]))StartFormation();else {Finish();return;}break;
+            case Incident.Presidential: if(!Busy(strips[0]))StartFormation();else {Record("deferred Presidential runway occupied");Finish();return;}break;
             case Incident.Wildfire:
                 zone=fireSites[clock.Variant];radius=1.05f;
+                for(int i=1;i<4&&!CorridorClear(zone,1.9f,7);i++)zone=fireSites[(clock.Variant+i)%4];
+                if(!practice&&!CorridorClear(zone,1.9f,7)){Finish();return;}
                 detail="Keep clear of fire   /   Recover the tankers";break;
             case Incident.Inspection:
                 inspect=clock.Runway;
@@ -342,9 +353,9 @@ namespace KLAX {
         var pos=new Vector3(cam.transform.position.x+side*(cam.orthographicSize*cam.aspect-.48f),y,0);
         var target=new Vector3(0,y*.18f,0);
         var traffic=AircraftManager.GetAircraft();
-        if(traffic.Length>=10 || traffic.Any(a=>a && Vector2.Distance(a.transform.position,pos)<2.6f))return null;
+        if(Crowded()||traffic.Length>=(adaptive.Value?9:10)||storm.Length!=0||!EntryRoom(pos,target,traffic))return null;
         float heading=Aircraft.GetHeading(pos,target,false);
-        if(mgr.NextGenVIPAircraftCount==mgr.AircraftGenCount+1)return null;
+        if(mgr.NextGenVIPAircraftCount==mgr.AircraftGenCount+1||mgr.NextGenEMAircraftCount==mgr.AircraftGenCount+1)return null;
         Aircraft plane=mgr.CreateInboundAircraft(pos,heading);
         if(!plane)return null;
         if(call!=null && !plane.isVIP && !plane.isEmergency){
@@ -377,7 +388,7 @@ namespace KLAX {
             case Incident.Rush:
                 if(generated<4 && elapsed>=nextFlight){
                     float y=rushLanes[(generated+clock.Variant)%4];
-                    nextFlight=elapsed+(Spawn(-1,y,null)?18:3);
+                    nextFlight=elapsed+(Spawn(-1,y,null)?(adaptive.Value&&picture.Count>=6?25:18):5);
                 }
                 detail="Pacific arrivals   /   "+generated+" of 4";
                 if(generated<4 && nextFlight<clock.Duration)detail+="   /   Next check in "+Mathf.CeilToInt(nextFlight-elapsed)+" s";

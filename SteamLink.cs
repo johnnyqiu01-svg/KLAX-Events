@@ -12,7 +12,8 @@ namespace KLAX {
         internal SteamNetworkingIdentity Address;
         internal float Seen=-100,NextOrder;
         internal int Last,LastPreview,SideStamp,EditStamp;
-        internal float EditAfter,ShareAfter;
+        internal float EditAfter,ShareAfter,NextDetails;
+        internal byte[] LastReceipt;internal int ReceiptSeq,ReceiptTask,ReceiptEnd;
         internal float NextPreview;
         internal int ReportId;internal bool Released;
         internal bool Active {get{return Time.realtimeSinceStartup-Seen<4;}}

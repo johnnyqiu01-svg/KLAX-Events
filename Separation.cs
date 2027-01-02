@@ -164,14 +164,12 @@ namespace KLAX {
             landing|=1<<j;
             hold|=1<<j;
             if(final&&((Vector2)a.transform.position-a.landingStartPoint).sqrMagnitude<.64f){
-                for(int i=Math.Max(0,j-1);i<=Math.Min(3,j+1);i++){
-                    if(i==j||i/2==j/2&&(mask&(1<<(j/2)))!=0)continue;
-                    advice|=1<<i;
-                }
+                advice|=1<<j;
+                if((mask&(1<<(j/2)))==0)advice|=1<<(j^1);
             }
         }
         if(hold!=heldStrips)Record("traffic hold="+hold);
-        adviceStrips=advice&~hold;
+        adviceStrips=advice;
         heldStrips=hold;occupiedStrips=used;approachStrips=landing;
     }
     bool UnsafeRelease(Runway runway){
@@ -195,26 +193,14 @@ namespace KLAX {
     static bool ClearanceCheck(Aircraft __instance,Runway __0,bool __1){
         var s=currentSector;var a=__instance;
         if(!__0)__0=Aircraft.CurrentCommandingRunway;
-        if(!__1||!OurSector(s)||!a||!__0||a.isVIP||a.isEmergency||a.direction!=Aircraft.Direction.Inbound||a.state!=Aircraft.State.Flying)return true;
-        // Refuse only a duplicate short-final slot. Forecast conflicts
-        // further out stay with the game's own path and speed model.
-        var end=a.GetClosestRunwayPoint(__0);
-        float d=Vector2.Distance(a.transform.position,end);
-        if(d<5f){
-            foreach(var b in AircraftManager.GetAircraft()){
-                if(!b||b==a||b.LandingRunway!=__0||b.state!=Aircraft.State.Landing)continue;
-                if((b.landingStartPoint-end).sqrMagnitude>.05f)continue;
-                float lead=Vector2.Distance(b.transform.position,end);
-                if(lead<5f&&Mathf.Abs(d-lead)<1.34f){
-                    s.recentDenial=Time.unscaledTime+1.3f;s.deniedStrip=Array.IndexOf(s.strips,__0);
-                    if(AudioManager.instance)AudioManager.instance.PlayLandingInProgress();
-                    return false;
-                }
-            }
-        }
-        s.offered[a.GetInstanceID()]=Time.unscaledTime;return true;
+        if(!__1||!OurSector(s)||!a||!__0||a.isVIP||a.isEmergency||a.direction!=Aircraft.Direction.Inbound||(a.state!=Aircraft.State.Flying&&a.state!=Aircraft.State.Landing))return true;
+        // A range difference does not predict runway occupancy. Let the native
+        // forecast compare actual path, speed, altitude and touchdown times.
+        if(a.LandingRunway==__0&&a.state==Aircraft.State.Landing&&
+            (a.GetClosestRunwayPoint(__0)-a.landingStartPoint).sqrMagnitude<.01f)return false;
+        if(a.state==Aircraft.State.Flying)s.offered[a.GetInstanceID()]=Time.unscaledTime;return true;
     }
-    float recentDenial;int deniedStrip;
+
     static void CheckEstablished(Aircraft __instance){
         var s=currentSector;var a=__instance;
         if(OurSector(s)&&a&&a.state==Aircraft.State.Landing)s.BeginApproach(a);
@@ -250,22 +236,27 @@ namespace KLAX {
         if(liveApproaches.Contains(id))return false;
         approachBaseline.Remove(id);return true;
     }
+    static readonly string[] missLabels={"manual/event","wind","altitude","speed","closed","runway conflict","alignment"};
     void RecordMiss(Aircraft a,int reason){
         int id=a.GetInstanceID();GoCall(id,reason);float now=Time.unscaledTime,until,start;
         if(goTime.TryGetValue(id,out until)&&until>now+3.87f&&!established.Contains(id))return;
         bool immediate=reason==5&&offered.TryGetValue(id,out start)&&now-start<.08f&&!established.Contains(id);
         established.Remove(id);approachBaseline.Remove(id);offered.Remove(id);
-        if(immediate)briefMiss++;
+        if(immediate){
+            briefMiss++;
+            int strip=Array.IndexOf(strips,a.LandingRunway);
+            if(strip>=0)RejectEnd(strip*2+((a.landingStartPoint-(Vector2)strips[strip].PILSStart.position).sqrMagnitude<.01f?0:1));
+        }
         else {misses++;if(reason==6)nativeMiss++;if(reason==0&&clock.Active&&clock.Current==Incident.Missed)scriptedMiss++;}
         goTime[id]=now+4;goReason[id]=immediate?7:reason;
-        Record("GA id="+id+" reason="+reason+" distance="+Vector2.Distance(a.transform.position,a.landingStartPoint).ToString("F1"));
+        Record("GA id="+id+" reason="+reason+" "+(immediate?"immediate refusal":reason>=0&&reason<missLabels.Length?missLabels[reason]:"other")+" distance="+Vector2.Distance(a.transform.position,a.landingStartPoint).ToString("F1"));
         if(NewAlert(id,2))History(AlertText(10+reason)+"  "+a.callsign);
         var report=DescribePlane(a);
         Record("levels id="+id+" alt="+report.Alt+"/"+report.Goal+" speed="+report.Speed+"/"+report.SpeedGoal+" runway="+Array.IndexOf(strips,a.LandingRunway));
         if(Tracing)TraceInfo((immediate?"Early conflict ":"Go-around ")+new[]{"None","Wind","Altitude","Speed","RunwayClosed","RunwayTraffic","Alignment"}[Mathf.Clamp(reason,0,6)]+" "+DescribeConflict(a)+" wind="+windOn+" "+LiveWind());
     }
     void ResetTraffic(){
-        heldStrips=occupiedStrips=approachStrips=briefMiss=nativeMiss=scriptedMiss=0;recentDenial=nextReject=0;
+        heldStrips=occupiedStrips=approachStrips=briefMiss=nativeMiss=scriptedMiss=0;nextReject=0;
         picture.Clear();releaseCheck.Clear();captureFrame=-1;
         approachBaseline.Clear();established.Clear();liveApproaches.Clear();offered.Clear();loggedRolls.Clear();loggedLosses.Clear();ResetAlarms();CancelHold();
     }

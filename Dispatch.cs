@@ -2,14 +2,14 @@ using System;
 using System.Collections.Generic;
 
 namespace KLAX {
-    public enum Incident { Winds, Fog, Presidential, Wildfire, Inspection, Rush, Evening, Preference, Shore, Ocean, Rescue, Medical, Crossing, Wake, Stadium, Quake, Engine, Birds, PresidentialOut, Fuel, Catalina, SantaMonica, Radio, Missed, Bank }
+    public enum Incident { Winds, Fog, Presidential, Wildfire, Inspection, Rush, Evening, Preference, Shore, Ocean, Rescue, Medical, Crossing, Wake, Stadium, Quake, Engine, Birds, PresidentialOut, Fuel, Catalina, SantaMonica, Radio, Missed, Bank, Debris, Coastal }
     public sealed class Dispatch {
         public static readonly string[] Names = {
             "Santa Ana winds", "Marine layer", "Air Force One",
             "Wildfire emergency", "Runway inspection", "Pacific arrival rush",
             "Pacific evening bank", "Runway preferences", "Shoreline departure", "Over-ocean operations", "Bay rescue",
             "Medical diversion", "VFR crossing", "Heavy wake", "Stadium flyover", "Earthquake inspections",
-            "Engine failure","Bird strike","Presidential departure","Low fuel","Catalina shuttle","Santa Monica traffic","Radio failure","Missed approach","LAX departure bank"
+            "Engine failure","Bird strike","Presidential departure","Low fuel","Catalina shuttle","Santa Monica traffic","Radio failure","Missed approach","LAX departure bank","Runway debris","Coastal helicopter transit"
         };
         readonly Random rng;
         readonly Random variation;
@@ -67,9 +67,9 @@ namespace KLAX {
             Variant=variation.Next(last<0?count:count-1);
             if(last>=0 && Variant>=last)Variant++;
             previous[index]=Variant+1;
-            if((Current==Incident.Rescue||Current==Incident.Crossing||Current==Incident.Stadium||Current==Incident.SantaMonica||Current==Incident.Catalina)
+            if((Current==Incident.Rescue||Current==Incident.Crossing||Current==Incident.Stadium||Current==Incident.SantaMonica||Current==Incident.Catalina||Current==Incident.Coastal)
                 && variation.Next(2)==1)Variant+=4;
-            Duration=(int)Current>=6 ? new[]{82,100,105,90,83,120,62,120,55,96,145,65,92,100,63,75,55,85,86}[(int)Current-6]
+            Duration=(int)Current>=6 ? new[]{82,100,105,90,83,120,62,120,55,96,145,65,92,100,63,75,55,85,86,54,68}[(int)Current-6]
                     : Current==Incident.Inspection ? rng.Next(60,91)
                     : Current==Incident.Presidential ? 110
                     : Current==Incident.Rush ? 65 : rng.Next(70,96);

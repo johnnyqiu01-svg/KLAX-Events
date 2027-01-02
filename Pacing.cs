@@ -16,7 +16,51 @@ namespace KLAX {
         public float heading;
         public bool valid,hasHeading;
     }
+    // At 5x the game can run 875 physics steps for a second-long hitch.
+    // Keep normal simulation speed and physics precision, but don't replay
+    // the entire missed second on a single render after a stall.
+    float priorStepBudget,ourStepBudget;
+    void LimitCatchUp(){
+        if(ourStepBudget>0||strips==null||failed)return;
+        float limit=Mathf.Max(.0625f,Time.fixedDeltaTime);
+        if(Time.maximumDeltaTime<=limit)return;
+        priorStepBudget=Time.maximumDeltaTime;
+        Time.maximumDeltaTime=limit;
+        ourStepBudget=Time.maximumDeltaTime;
+    }
+    void RestoreFrameBudget(){
+        if(ourStepBudget<=0)return;
+        if(Time.maximumDeltaTime==ourStepBudget)Time.maximumDeltaTime=priorStepBudget;
+        ourStepBudget=0;
+    }
+    // Handoff and departure icons can leave the scene before DOTween
+    // reads their first scale or color. Link only the new native effects.
+    static DG.Tweening.Tweener LinkIconEffect(DG.Tweening.Tweener effect){
+        if(effect!=null&&OurSector(currentSector)){
+            var c=effect.target as Component;
+            if(c)DG.Tweening.TweenSettingsExtensions.SetLink(effect,c.gameObject);
+        }
+        return effect;
+    }
+    static IEnumerable<CodeInstruction> IconEffects(IEnumerable<CodeInstruction> input){
+        var link=AccessTools.Method(typeof(Sector),"LinkIconEffect");
+        foreach(var op in input){
+            yield return op;
+            var m=op.operand as MethodInfo;
+            if(op.opcode==OpCodes.Call&&m!=null&&m.DeclaringType.Namespace=="DG.Tweening"&&
+               (m.Name=="DOScale"||m.Name=="DOFade")&&m.ReturnType==typeof(DG.Tweening.Tweener))
+                yield return new CodeInstruction(OpCodes.Call,link);
+        }
+    }
+    static void BindIconEffects(Harmony h,Type owner,string name){
+        try{
+            var m=AccessTools.Method(owner,name);
+            if(m!=null)h.Patch(m,transpiler:new HarmonyMethod(typeof(Sector),"IconEffects"));
+        }catch(Exception e){Logger.LogWarning("Native effects retained for "+name+". "+e.Message);}
+    }
     static void PrepareForecasts(Harmony h){
+        BindIconEffects(h,typeof(Aircraft),"HandOffAnimation");
+        BindIconEffects(h,typeof(TakeoffTask),"OnPointDown");
         try{
             var m=AccessTools.Method(typeof(Aircraft),"GenerateLandingPathL1");
             if(m!=null)h.Patch(m,transpiler:new HarmonyMethod(typeof(Sector),"ForecastLoop"));

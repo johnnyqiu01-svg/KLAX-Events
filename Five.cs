@@ -24,9 +24,10 @@ namespace KLAX {
         pointers=c.Bind("Shift","Pointers",true,"Show other controllers");
         enabledEvents=c.Bind("Shift","Events",0x1ffffff,"Enabled event bits in dispatch order");
         var generation=c.Bind("Shift","EventCount",24,"Last migrated event list");
-        if(generation.Value<25){
+        if(generation.Value<27){
             if(enabledEvents.Value==0xffffff)enabledEvents.Value=0x1ffffff;
-            generation.Value=25;
+            if(enabledEvents.Value==0x1ffffff)enabledEvents.Value=0x7ffffff;
+            generation.Value=27;
         }
         compact=c.Bind("Display","Compact",false,"Compact event banner");
         chosen=c.Bind("Diagnostics","ChoiceRecorded",false,"A local logging choice was made on this installation.");
@@ -35,7 +36,7 @@ namespace KLAX {
         if(!Decided||diagMode.Value!=1)diagMode.Value=0;
         var h=new Harmony("local.klax.monitor");
         Patch(h,realLand,"GoAround","MissedLog");
-        Protect(h);
+        Protect(h);PrepareSeven(h);
         Monitor(h,typeof(IncomingLandingIndicator),"Start","TrackInbound",true);
     }
     static readonly Type realLand=Real("PatchLandCoroutine"),settings5=Real("Settings"),realPlugin=Real("Plugin"),safety=Real("SafetyDirector");
@@ -116,8 +117,8 @@ namespace KLAX {
     }
     bool AdvanceClock(float dt){
         if(clock.Active)return clock.Due(dt);
-        if((enabledEvents.Value&0x1ffffff)==0)return false;
-        if(adaptive.Value&&clock.Remaining<=1&&loadDelay<35&&BusySector()){
+        if((enabledEvents.Value&0x7ffffff)==0)return false;
+        if(adaptive.Value&&clock.Remaining<=1&&loadDelay<35&&(BusySector()||Crowded())){
             loadDelay+=dt;return false;
         }
         return clock.Due(dt);
@@ -126,7 +127,7 @@ namespace KLAX {
         loadDelay=0;
         for(int j=0;j<Dispatch.Names.Length*2;j++){
             clock.Begin();
-            if((enabledEvents.Value&(1<<(int)clock.Current))!=0 && (j>=Dispatch.Names.Length || !adaptive.Value || !CapacityEvent(clock.Current) || !BusySector())){totalEvents++;return true;}
+            if((enabledEvents.Value&(1<<(int)clock.Current))!=0 && CanSchedule(clock.Current) && (j>=Dispatch.Names.Length || !adaptive.Value || !CapacityEvent(clock.Current) || !BusySector())){totalEvents++;return true;}
             clock.End();
         }
         return false;

@@ -9,8 +9,10 @@ namespace KLAX {
     void StartSpecial(){
         Incident k=clock.Current;
         inspect=clock.Runway;if(Tracing)TraceInfo("KLAX special "+k+" variant "+clock.Variant);
+        if(k==Incident.Debris){SelectDebris();return;}
         if(k==Incident.Birds){
             zone=new Vector2(-2.4f-.4f*(clock.Variant%2),clock.Variant<2?1.95f:-2.15f);radius=.48f;
+            if(!practice&&!CorridorClear(zone,1.3f,6)){zone.y=-zone.y;if(!CorridorClear(zone,1.3f,6)){Finish();return;}}
         }else if(k==Incident.PresidentialOut){
             inspect=0;split=secured=touchdown=false;
         }else if(Moving(k))MoveSpecial(0);
@@ -21,6 +23,7 @@ namespace KLAX {
     }
     void SpecialTick(float e){
         var k=clock.Current;
+        if(k==Incident.Debris){Debris(e);return;}
         if(k==Incident.Bank){DepartureBank(e);return;}
         if(k==Incident.Birds){
             zone.y+=Mathf.Sin(e*.16f)*Time.deltaTime*.045f/Mathf.Max(.01f,Constants.NormalSpeedTimeScale);
@@ -77,6 +80,11 @@ namespace KLAX {
             threshold=(a.x>b.x)==west?a:b;
             roll=Vector2.Distance(a,b);axis=((Vector2)r.transform.position-threshold).normalized;
             side=new Vector2(-axis.y,axis.x);
+            if(!practice){
+                for(int j=-1;j<=1;j++)if(!CorridorClear(threshold-axis*(j==0?0:5.51f)+side*(j*3.31f),1.44f,3)){
+                    if(e>30)Finish();return;
+                }
+            }
             Change(r,true,true,true,true);vipRelease=undo[undo.Count-1];changed=true;departAt=e;
             phase=1;generated=3;clock.EnsureTime(85);
         }

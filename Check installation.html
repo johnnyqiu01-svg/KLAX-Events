@@ -3,7 +3,7 @@
 <title>KLAX · Check installation</title>
 <style>
 body{font:16px/1.5 system-ui,sans-serif;background:#121821;color:#e8f0f4;margin:6vh auto;width:min(93%,770px)}h1{font-size:29px;margin:8px 0}small,.good{color:#89e4ca}.bad{color:#ffc56b}section{background:#1d2734;padding:15px 22px;border-radius:10px}p{color:#c0cdda}button{font:inherit;color:#122334;background:#86e2f6;border:none;padding:10px 18px;border-radius:6px;cursor:pointer}li{margin:10px 0;overflow-wrap:anywhere}ul{padding-left:20px}strong{color:white}code{overflow-wrap:anywhere}
-</style><main><small>KLAX EVENTS &nbsp; / &nbsp; BETA 6 &nbsp; / &nbsp; r18</small>
+</style><main><small>KLAX EVENTS &nbsp; / &nbsp; BETA 7 &nbsp; / &nbsp; r20</small>
 <h1>Check your installation</h1>
 <p>In Steam, choose Manage → Browse local files. Select the <strong>Mini Airways</strong> folder containing MiniAirways.exe. Use a desktop browser on Windows or SteamOS. A browser may describe folder access as an upload. This page works offline and sends nothing.</p>
 <section><input id="folder" hidden type="file" webkitdirectory multiple><button id="choose">Select game folder</button>
@@ -13,7 +13,7 @@ body{font:16px/1.5 system-ui,sans-serif;background:#121821;color:#e8f0f4;margin:
 <p>Diagnostics start off. Use <strong>Logs</strong> or <strong>F6 → Logs</strong> to enable, stop, export or delete local logs. Report bug saves a separate local file. Nothing uploads automatically.</p></main>
 <script>
 const required=['MiniAirways.exe','winhttp.dll','BepInEx/core/BepInEx.dll','BepInEx/core/BepInEx.Preloader.dll','BepInEx/core/0Harmony.dll','BepInEx/plugins/MiniAirwaysBaseMod/MiniAirwaysBaseMod.dll','BepInEx/plugins/MiniRealisticAirways.dll'];
-const signedFiles=[['KLAX.cm1',"8c88fe3329f198a916d555e2726760e4486cb37907a0d4e7079502e84987b2f8",592354],['BepInEx/plugins/KLAXEvents.dll',"8d168de18b2416b6be2f64700e74d5591e49c466dd4d63f98fc98d2c51b1aa96",325120]];
+const signedFiles=[['KLAX.cm1',"8c88fe3329f198a916d555e2726760e4486cb37907a0d4e7079502e84987b2f8",592354],['BepInEx/plugins/KLAXEvents.dll',"84c776c376a98e89b3c59a96f5ea8165154b23f0370d5c31e0f01b156ef90601",356352]];
 async function inspect(files){
  const table=new Map(Array.from(files,f=>[f.webkitRelativePath.split('/').slice(1).join('/'),f]));
  const result=required.map(path=>[!!table.get(path)?.size,path]);
@@ -38,7 +38,7 @@ picker.onchange=async()=>{
  try{
  const results=await inspect(picker.files);
  for(const [ok,name] of results){const row=document.createElement('li');row.className=ok?'good':'bad';row.textContent=(ok?'✓  ':'Check  ·  ')+name;list.append(row)}
- info.textContent=results.every(r=>r[0])?'Required files found. The map and plugin match Beta 6 r18.':'Check the highlighted files and try again. On SteamOS, match the capitalization shown.';
+ info.textContent=results.every(r=>r[0])?'Required files found. The map and plugin match Beta 7 r20.':'Check the highlighted files and try again. On SteamOS, match the capitalization shown.';
  }catch(e){info.textContent='Cannot read the selected files. Open this page in a desktop browser and select the game folder again.'}
  finally{picker.value='';button.disabled=false}
 };

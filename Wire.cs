@@ -12,6 +12,7 @@ namespace KLAX {
     public float X,Y,Angle,Radius;
     public int Id,State,Alt,Goal,Speed,SpeedGoal,MaxSpeed;
     public byte R,G,B,Shape;
+    public byte Native,Reward;
     public byte Warning,Blink,Flags,ProtectedStrip;
     public bool HasExit;
     public float ExitX,ExitY;
@@ -25,6 +26,8 @@ namespace KLAX {
     public long Shift;
     public int Slots,WindMode,Occupied,Events,Landings,Departures,Misses,Alerts;
     public bool WindOn;
+    public int Rejections,Refusals;public byte Phase;
+    public byte[] Weather=new byte[0];
     public int Held,Final,Advice,PairFocus,EndCode,EndKind;
     public float Seconds,PairProgress;
     public bool Selecting,Reporting;
@@ -41,7 +44,7 @@ namespace KLAX {
     public int Seq,Id,Order,Value;
  }
  internal static class Wire {
-    const int Magic=0x0F414C4B;
+    const int Magic=0x11414C4B;
     internal const int Max=12288;
     internal static byte[] Hello=BitConverter.GetBytes(Magic);
     internal static bool Greeting(byte[] b){return b.Length==4 && BitConverter.ToInt32(b,0)==Magic;}
@@ -95,7 +98,7 @@ namespace KLAX {
         try{using(var r=Open(b,3)){
             if(r==null||r.ReadInt64()!=shift||r.ReadInt32()!=seq)return -1;
             int result=r.ReadByte();
-            if(b.Length==18)return result<15?result:-1;
+            if(b.Length==18)return result<16?result:-1;
             if(result!=0||r.ReadByte()!=(b.Length-23)/8)return -1;
             rate=Number(r,.01f,32);
             var data=new float[(b.Length-23)/4];
@@ -142,6 +145,9 @@ namespace KLAX {
             w.Write((byte)f.Slots);w.Write((byte)f.WindMode);w.Write(f.WindOn);w.Write((byte)f.Occupied);
             w.Write(f.Events);w.Write(f.Landings);w.Write(f.Departures);w.Write(f.Misses);w.Write(f.Alerts);w.Write((byte)f.Held);w.Write((byte)f.Final);
             w.Write((byte)f.Advice);w.Write(f.Selecting);w.Write((byte)f.PairFocus);w.Write(f.PairProgress);
+            if(f.Weather.Length>720||f.Weather.Length%5!=0)throw new InvalidDataException();
+            w.Write((byte)(f.Weather.Length/5));w.Write(f.Weather);
+            w.Write(f.Phase);w.Write((ushort)Math.Min(65535,f.Rejections));w.Write((ushort)Math.Min(65535,f.Refusals));
             w.Write(f.Reporting);w.Write(f.Seconds);w.Write((byte)f.EndCode);w.Write((byte)f.EndKind);
             w.Write(f.Paused);w.Write(f.BothEnds);w.Write((byte)f.Closed);w.Write((ushort)f.Wind);w.Write((ushort)f.Day);w.Write(f.Hand);w.Write((byte)f.Pairs);w.Write((byte)f.Low);
             w.Write(f.X);w.Write(f.Y);w.Write(f.HalfWidth);w.Write(f.HalfHeight);
@@ -159,7 +165,7 @@ namespace KLAX {
             }
             w.Write((byte)f.Planes.Length);
             foreach(var p in f.Planes){
-                w.Write(p.Id);w.Write(p.X);w.Write(p.Y);w.Write(p.Angle);w.Write((byte)p.State);w.Write(p.Warning);w.Write(p.Blink);w.Write(p.Flags);w.Write(p.ProtectedStrip);
+                w.Write(p.Id);w.Write(p.X);w.Write(p.Y);w.Write(p.Angle);w.Write((byte)p.State);w.Write(p.Warning);w.Write(p.Blink);w.Write(p.Flags);w.Write(p.ProtectedStrip);w.Write(p.Native);w.Write(p.Reward);
                 if(p.State==2||p.ProtectedStrip!=0&&p.State==0){
                     int count=p.FinalPath==null?0:p.FinalPath.Length;
                     if(count>24||count%2!=0)throw new InvalidDataException();
@@ -183,14 +189,15 @@ namespace KLAX {
             var f=new Frame{Shift=r.ReadInt64(),Seq=r.ReadInt32(),Slots=Check(r.ReadByte(),0,64),WindMode=Check(r.ReadByte(),0,2),WindOn=r.ReadBoolean(),Occupied=r.ReadByte(),
                 Events=r.ReadInt32(),Landings=r.ReadInt32(),Departures=r.ReadInt32(),Misses=r.ReadInt32(),Alerts=r.ReadInt32(),Held=Check(r.ReadByte(),0,15),Final=Check(r.ReadByte(),0,15),
                 Advice=Check(r.ReadByte(),0,15),Selecting=r.ReadBoolean(),PairFocus=Check(r.ReadByte(),0,4),PairProgress=Number(r,0,1),
-                Reporting=r.ReadBoolean(),Seconds=Number(r,0,10000000),EndCode=Check(r.ReadByte(),0,4),EndKind=Check(r.ReadByte(),0,24),Paused=r.ReadBoolean(),BothEnds=r.ReadBoolean(),Closed=r.ReadByte(),Wind=Check(r.ReadUInt16(),0,360),Day=r.ReadUInt16(),Hand=Number(r,0,360),Pairs=Check(r.ReadByte(),0,3),Low=Check(r.ReadByte(),0,64),
+                Weather=r.ReadBytes(Check(r.ReadByte(),0,144)*5),Phase=r.ReadByte(),Rejections=r.ReadUInt16(),Refusals=r.ReadUInt16(),Reporting=r.ReadBoolean(),Seconds=Number(r,0,10000000),EndCode=Check(r.ReadByte(),0,4),EndKind=Check(r.ReadByte(),0,Dispatch.Names.Length-1),Paused=r.ReadBoolean(),BothEnds=r.ReadBoolean(),Closed=r.ReadByte(),Wind=Check(r.ReadUInt16(),0,360),Day=r.ReadUInt16(),Hand=Number(r,0,360),Pairs=Check(r.ReadByte(),0,3),Low=Check(r.ReadByte(),0,64),
                 X=Number(r),Y=Number(r),HalfWidth=Number(r,1,60),HalfHeight=Number(r,1,20)};
-            if(f.Shift<=0||f.Seq<=0)return null;
+            if(f.Shift<=0||f.Seq<=0||f.Weather.Length%5!=0)return null;
+            for(int j=4;j<f.Weather.Length;j+=5)if(f.Weather[j]>29)return null;
             var n=new Notice{Kind=Check(r.ReadSByte(),-2,Dispatch.Names.Length-1),Stage=Check(r.ReadByte(),0,4),Seconds=r.ReadByte(),
                Delay=r.ReadByte(),Count=Check(r.ReadByte(),0,64),Strip=Check(r.ReadByte(),0,3),Warn=r.ReadBoolean(),Target=r.ReadInt32(),Points=Check(r.ReadInt32(),0,1000000),Departures=r.ReadByte()};
             n.Variant=Check(r.ReadByte(),0,7);
             f.Alert=n;
-            int expected=(n.Kind==2||n.Kind==18)&&n.Stage>0?3:n.Kind==3 || n.Kind==10 || n.Kind==12 || n.Kind==14 || n.Kind==17 || n.Kind==20 || n.Kind==21 ? 1:0;
+            int expected=(n.Kind==2||n.Kind==18&&n.Stage>0)?3:n.Kind==3 || n.Kind==10 || n.Kind==12 || n.Kind==14 || n.Kind==17 || n.Kind==20 || n.Kind==21 || n.Kind==26 ? 1:0;
             if(r.ReadByte()!=expected)return null;
             f.Marks=new Track[expected];
             for(int i=0;i<expected;i++)f.Marks[i]=new Track{X=Number(r),Y=Number(r),Angle=Number(r,-720,720),Radius=Number(r,0,4)};
@@ -202,7 +209,7 @@ namespace KLAX {
             }
             f.Planes=new Track[Check(r.ReadByte(),0,64)];
             for(int i=0;i<f.Planes.Length;i++){
-                Track p=new Track{Id=r.ReadInt32(),X=Number(r),Y=Number(r),Angle=Number(r,-720,720),State=Check(r.ReadByte(),0,7),Warning=r.ReadByte(),Blink=r.ReadByte(),Flags=r.ReadByte(),ProtectedStrip=(byte)Check(r.ReadByte(),0,4)};
+                Track p=new Track{Id=r.ReadInt32(),X=Number(r),Y=Number(r),Angle=Number(r,-720,720),State=Check(r.ReadByte(),0,7),Warning=r.ReadByte(),Blink=r.ReadByte(),Flags=r.ReadByte(),ProtectedStrip=(byte)Check(r.ReadByte(),0,4),Native=(byte)Check(r.ReadByte(),0,6),Reward=r.ReadByte()};
                 if(p.ProtectedStrip!=0&&((f.Pairs&(1<<((p.ProtectedStrip-1)/2)))==0||(p.State!=2&&p.State!=6&&p.State!=0)))return null;
                 if(p.State==2||p.ProtectedStrip!=0&&p.State==0){
                     int count=Check(r.ReadByte(),0,24);

@@ -90,7 +90,7 @@ namespace KLAX {
         recent.Add(Words.Timer((int)Stamp)+"   "+item);
     }
     string Header(){
-        return "KLAX 1.6.2-beta.6-r18 / "+Application.version+" / "+Application.platform+" / "+mode+
+        return "KLAX 1.6.2-beta.7-r20 / "+Application.version+" / "+Application.platform+" / "+mode+
           " / "+Screen.width+"x"+Screen.height+" / shift "+Session.ToString("X")+" / session "+Room.SessionCode;
     }
     void Record(string text){
@@ -114,7 +114,7 @@ namespace KLAX {
     void OpenReport(){
         if(reporting||Journal.status==1||guest&&(!FreshRadar||link==null))return;
         logQuestion=0;panel=false;placing=false;ResetGestures();CancelHold();selectedPlane=0;
-        reporting=forceFocus=true;submitting=false;reportText="";scroll=Vector2.zero;Journal.status=0;
+        reporting=forceFocus=true;submitting=false;reportText="";category=0;scroll=Vector2.zero;Journal.status=0;
         stampId=++reportCounter;ackId=0;
         reportTime=DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'");
         stampSec=Stamp;
@@ -176,7 +176,7 @@ namespace KLAX {
     void SaveReport(){
         if(!reporting||submitting)return;
         Record("report save");FlushLog();submitting=true;
-        Journal.Save(reportHeader+"\n\n"+reportText.Trim()+"\n",false);
+        Journal.Save(reportHeader+"\n"+(category==0?"":sevenWords["en"][category+6]+"\n")+reportText.Trim()+"\n",false);
     }
     void ReportWindow(){
         var mat=GUI.matrix;
@@ -187,7 +187,8 @@ namespace KLAX {
             Fit(new Rect(18,10,524,34),B(0)+"   /   "+(guest&&(!FreshRadar||!remote.Reporting||ackId!=stampId)?Ui.T("Waiting"):Ui.T("Paused")),title);
             Fill(new Rect(20,47,520,34),new Color(.11f,.26f,.32f));
             Fit(new Rect(26,48,508,32),reportTime+"    +"+stampSec.ToString("F2")+" s",title);
-            Fit(new Rect(24,86,512,26),B(6),caption);
+            Fit(new Rect(24,86,320,26),B(6),caption);
+            if(Tile(350,82,185,(category==0?"–":V(6+category))+"   >")&&!submitting)category=(category+1)%6;
             var style=new GUIStyle(GUI.skin.textArea){font=uiFont,fontSize=16,wordWrap=true,richText=false};
             float h=Mathf.Max(124,style.CalcHeight(new GUIContent(reportText+" "),490)+18);
             scroll=GUI.BeginScrollView(new Rect(24,114,512,128),scroll,new Rect(0,0,490,h));

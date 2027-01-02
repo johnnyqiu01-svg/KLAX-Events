@@ -10,6 +10,9 @@ namespace KLAX {
         float s=ScopeScale;Fonts(s);
         var box=Centered(new Vector2(Screen.width/2,36*s),Mathf.Min(560*s,Screen.width-24),34*s);
         Fill(box,PanelColor);Fit(box,Stats(),title);
+        var f=guest?remote:null;
+        box.y+=box.height;
+        Fill(box,PanelColor);Fit(box,V(12)+"   /   "+Ui.T("Landing")+"  "+(f!=null?f.Refusals:briefMiss)+"      "+V(8)+"  "+(f!=null?f.Rejections:rejections),caption);
     }
     string Stats(){
         var f=guest?remote:null;

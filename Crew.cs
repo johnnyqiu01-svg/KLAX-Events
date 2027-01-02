@@ -68,7 +68,7 @@ namespace KLAX {
         int index=q.Value/2;
         bool start=q.Value%2==0;
         var r=strips[index];
-        if(!r||(start?r.DisableTakeoffStart:r.DisableTakeoffEnd))return 6;
+        if(!r||r==ExternalClosure()||(start?r.DisableTakeoffStart:r.DisableTakeoffEnd))return 6;
         if(TakeoffTask.CurrentCommandingTakeoffTask||Aircraft.CurrentCommandingAircraft||
            (WaypointPropsManager.Instance&&WaypointPropsManager.Instance.HasPlacingProps))return 1;
         var hostPoint=TakeoffTask.CurrentCommandingTakeoffPoint;
@@ -82,7 +82,14 @@ namespace KLAX {
         // Acknowledge creation of this flight even if another task took its spot.
         var created=task.AircraftCreateEvent;
         bool accepted=false;
-        UnityEngine.Events.UnityAction<Aircraft> confirm=delegate(Aircraft a){accepted=a!=null;};
+        UnityEngine.Events.UnityAction<Aircraft> confirm=delegate(Aircraft a){
+            accepted=a!=null;
+            // Remote down/up share a frame. Stop only the departing task's
+            // two scale tweens before the game destroys their targets.
+            if(!accepted||!task)return;
+            if(task.Panel)DG.Tweening.ShortcutExtensions.DOKill(task.Panel.transform,false);
+            if(task.AP)DG.Tweening.ShortcutExtensions.DOKill(task.AP.transform,false);
+        };
         if(created!=null)created.AddListener(confirm);
         var apron=task.apron;
         try{
@@ -132,11 +139,11 @@ namespace KLAX {
             IncomingLandingIndicator marker;
             if(indicators.TryGetValue(t.Id,out marker)&&marker&&marker.timeText){
                 t.Call=marker.timeText.text??"";
-                t.X=Mathf.Clamp01(marker.transform.position.x/Screen.width);
-                t.Y=Mathf.Clamp01(marker.transform.position.y/Screen.height);
+
             }
             return t;
         }
+        t.Native=NativeKind(a);if(t.Native!=0)t.Reward=(byte)Mathf.Clamp(a.regularEventRewardRemaining,0,255);
         protectedPlanes.TryGetValue(t.Id,out t.ProtectedStrip);
         if(a.state==Aircraft.State.Landing)t.FinalPath=FinalPath(a);
         t.Warning=WarningFor(a);ReadBlink(a,ref t);
@@ -209,7 +216,7 @@ namespace KLAX {
                 if(!Approach(a,strips[q.Order==1?q.Value:q.Value/2],q.Order==1?-1:q.Value%2)){
                     int why;
                     if(goTime.ContainsKey(q.Id)&&goTime[q.Id]>now+3.7f&&goReason.TryGetValue(q.Id,out why))
-                        return why==2?13:why==3?14:why==4?6:why==5?12:7;
+                        return why==2?13:why==3?14:why==4?6:why==5||why==7?12:7;
                     return 7;
                 }
                 break;
@@ -220,7 +227,7 @@ namespace KLAX {
                 if(t.State==3&&t.Alt==1&&fix==Destination(a))return 8;
                 if(t.State==5){
                     if(!AfterRoll(a,Mathf.RoundToInt(a.heading),fix))return 2;
-                }else if(!Route(a,fix))return 2;
+                }else if(!Feasible(a,fix))return 15;else if(!Route(a,fix))return 2;
                 break;
               case 2:
                 if(t.Goal==0||Math.Abs(q.Value-t.Goal)!=1)return 13;
@@ -236,6 +243,7 @@ namespace KLAX {
                 if(!t.HasExit||t.Alt==1)return 2;
                 var w=Destination(a);
                 if(!w)return 2;
+                if(!Feasible(a,w))return 15;
                 if(!Route(a,w))return 2;
                 break;
               default:return 2;
@@ -274,7 +282,9 @@ namespace KLAX {
             mouse.SetValue(a,end<0?a.transform.position:(end==0?runway.PILSStart:runway.PILSEnd).position);
             bool start=a.GetClosestRunwayPoint(runway)==(Vector2)runway.PILSStart.position;
             if(end>=0&&start!=(end==0))return false;
-            if(start?runway.DisablePILSStart:runway.DisablePILSEnd)return false;
+            if(runway==ExternalClosure()||(start?runway.DisablePILSStart:runway.DisablePILSEnd))return false;
+            if(a.state==Aircraft.State.Landing&&a.LandingRunway==runway&&
+               (a.landingStartPoint-(Vector2)(start?runway.PILSStart:runway.PILSEnd).position).sqrMagnitude<.01f)return true;
             var old=Aircraft.CurrentCommandingRunway;
             try{Aircraft.CurrentCommandingRunway=runway;a.TrySetupLanding(runway,true);}
             finally{Aircraft.CurrentCommandingRunway=old;}

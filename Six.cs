@@ -42,7 +42,7 @@ namespace KLAX {
     }
     float sixTime;
     void InitSix(){
-        sixStart=statsStart=lastFresh=Time.realtimeSinceStartup;
+        ResetSeven();sixStart=statsStart=lastFresh=Time.realtimeSinceStartup;
         flushAt=sixStart+10;Journal.root=Path.Combine(BepInEx.Paths.BepInExRootPath,"KLAX");
         if(!guest){if(mode=="solo")shift=DateTime.UtcNow.Ticks;Record(Header());}
         else HideLocal();
@@ -60,6 +60,7 @@ namespace KLAX {
     void SixUpdate(){
         ReportTick();Sample();
         if(guest){
+            LinkHealth();RequestDetails();
             if(FreshRadar){lastFresh=Time.realtimeSinceStartup;}
             else if(Time.realtimeSinceStartup-lastFresh>3.5f&&Time.realtimeSinceStartup>peerRetry&&!string.IsNullOrEmpty(Room.Peers))Reconnect();
         }
@@ -96,7 +97,8 @@ namespace KLAX {
         s.indicators[__instance.aircraft.GetInstanceID()]=__instance;
     }
     void ArrivalCue(Track t,float s){
-        var p=new Vector2(Mathf.Clamp(t.X*Screen.width,24*s,Screen.width-24*s),Mathf.Clamp((1-t.Y)*Screen.height,28*s,Screen.height-44*s));
+        var vp=cam.pixelRect;
+        var p=new Vector2(Mathf.Clamp(vp.x+t.X*vp.width,vp.x+24*s,vp.xMax-24*s),Mathf.Clamp(Screen.height-vp.y-t.Y*vp.height,Screen.height-vp.yMax+24*s,Screen.height-vp.y-24*s));
         if(remote.Alert.Kind>=0&&Mathf.Abs(p.x-Screen.width*.5f)<245*s)p.y=Mathf.Max(94*s,p.y);
         Icon(p,26*s,1,new Color(.6f,.6f,.6f,.7f),45);Icon(p,19*s,1,Slate,45);
         Fit(Centered(p,23*s,15*s),t.Call??"",caption);
@@ -138,6 +140,13 @@ namespace KLAX {
         anchors.Clear();startAngles.Clear();
         if(blend)foreach(var t in f.Planes){
             Vector2 p;int state;float angle;
+            if(t.State==1)foreach(var prev in previousFrame.Planes){
+                if(prev.Id!=t.Id||prev.State!=7)continue;
+                var source=new Vector2(previousFrame.X+(prev.X-.5f)*2*previousFrame.HalfWidth,previousFrame.Y+(prev.Y-.5f)*2*previousFrame.HalfHeight);
+                var dest=new Vector2(t.X,t.Y);
+                anchors[t.Id]=dest+Vector2.ClampMagnitude(source-dest,1.2f);
+                break;
+            }
             if(!drawn.TryGetValue(t.Id,out p)||!drawnState.TryGetValue(t.Id,out state)||!CanBlend(state,t.State))continue;
             float jump=(p-new Vector2(t.X,t.Y)).sqrMagnitude;
             if(jump>4){SyncNote("position reset");continue;}
@@ -149,12 +158,12 @@ namespace KLAX {
     float Fraction {get{return Mathf.Clamp01((Time.unscaledTime-sixTime)/samplePeriod);}}
     Vector2 Smoothed(Track t){
         var dest=new Vector2(t.X,t.Y);Vector2 origin;
-        if(!remote.Paused&&anchors.TryGetValue(t.Id,out origin))dest=Vector2.Lerp(origin,dest,Fraction);
+        if(remote!=null&&!remote.Paused&&anchors.TryGetValue(t.Id,out origin))dest=Vector2.Lerp(origin,dest,Fraction);
         drawn[t.Id]=dest;drawnState[t.Id]=t.State;return dest;
     }
     float SmoothedAngle(Track t){
         float a;
-        a=!remote.Paused&&startAngles.TryGetValue(t.Id,out a)?Mathf.LerpAngle(a,t.Angle,Fraction):t.Angle;
+        a=remote!=null&&!remote.Paused&&startAngles.TryGetValue(t.Id,out a)?Mathf.LerpAngle(a,t.Angle,Fraction):t.Angle;
         drawnAngles[t.Id]=a;return a;
     }
     bool BusySector(){
@@ -163,14 +172,14 @@ namespace KLAX {
             tasks&&tasks.Aprons!=null&&tasks.Aprons.Count>0&&tasks.Aprons.All(a=>a&&a.isOccupied));
     }
     static bool CapacityEvent(Incident k){
-        return k==Incident.Winds||k==Incident.Fog||k==Incident.Ocean||k==Incident.Inspection||k==Incident.Quake||
+        return k==Incident.Debris||k==Incident.Winds||k==Incident.Fog||k==Incident.Ocean||k==Incident.Inspection||k==Incident.Quake||
             k==Incident.Rush||k==Incident.Bank||k==Incident.Evening||k==Incident.Presidential||k==Incident.PresidentialOut;
     }
     void DepartureBank(float elapsed){
         if(elapsed<nextFlight||generated>=3+clock.Variant%2)return;
         nextFlight=elapsed+3;
         var mgr=TakeoffTaskManager.Instance;
-        if(!mgr||mgr.Aprons==null||AircraftManager.GetAircraft().Length>=11)return;
+        if(!mgr||mgr.Aprons==null||!CanAddTraffic()||AircraftManager.GetAircraft().Length>=11)return;
         // Never create a hanging job. Use a real, currently free bay only.
         // Interactable identifies the front of a queue, not the available capacity.
         // The manager assigns the first vacant bay and then advances the queue.
@@ -178,7 +187,7 @@ namespace KLAX {
         if(mgr.Aprons.Any(a=>a&&a.takeoffTask&&a.takeoffTask.isHanging))return;
         var task=mgr.CreateNewTakeoffTask();
         if(!task)return;
-        generated++;nextFlight=elapsed+14+((generated+clock.Variant)%4)*2;
+        generated++;nextFlight=elapsed+(adaptive.Value&&picture.Count>=6?22:14)+((generated+clock.Variant)%4)*2;
         Record("bank added="+generated);
     }
     void BeginSix(){
@@ -366,7 +375,7 @@ namespace KLAX {
             FinalArrows(a,s);
             if(strip==0||strip%2==0)continue;
             var p=Plot(a);
-            foreach(var b in planes)if(b.ProtectedStrip==strip+1)
+            foreach(var b in planes)if(b.ProtectedStrip==strip+1&&(p-Plot(b)).sqrMagnitude<9*PixelsPerUnit*PixelsPerUnit)
                 Stroke(p,Plot(b),Mathf.Clamp(.03f*PixelsPerUnit,Mathf.Max(1.5f,1.8f*s),2.8f*s),new Color(.32f,.92f,.72f,.78f));
         }
     }
@@ -390,6 +399,7 @@ namespace KLAX {
         string line=null;
         if(ReportPaused)line=B(0)+"  /  "+Ui.T("Paused");
         else if(guest&&Time.realtimeSinceStartup-received>.36f)line=B(17)+"   "+(int)((Time.realtimeSinceStartup-received)*1000)+" ms";
+        else if(guest&&Time.realtimeSinceStartup<recoveredUntil)line=B(17)+"  ✓";
         else if(guest&&remote.EndCode!=0)line=EventText(remote.EndKind,remote.EndCode);
         else if(!guest&&Time.unscaledTime<finishUntil)line=EventText(finishKind,finishCode);
         if(line!=null){

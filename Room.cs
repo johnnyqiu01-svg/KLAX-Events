@@ -35,8 +35,8 @@ namespace KLAX {
  }
  public sealed partial class Room : MonoBehaviour {
     const string Map="8C88FE3329F198A916D555E2726760E4486CB37907A0D4E7079502E84987B2F8";
-    const string Release="1.6.2-beta.6";
-    const string Protocol=Release+"-r18";
+    const string Release="1.6.2-beta.7";
+    const string Protocol=Release+"-r20";
     static int Build {get{return SteamApps.GetAppBuildId();}}
     static string Version {get{return Protocol+"/"+Build+"/"+Map;}}
     // The host runs the simulation. Game build IDs are advisory, while the

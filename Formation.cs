@@ -43,6 +43,7 @@ namespace KLAX {
         split=touchdown=secured=false;
         departAt=10;
         Change(r,true,true,true,true);
+        FormationPreview();if(!clock.Active)return;
         detail="Clear "+operation+"   /   Protected flight in 10 s";
         if(Tracing)TraceInfo("AF1 reserved "+operation+" final="+startDistance+" approach="+travel+" rollout="+roll+" offset="+entryOffset);
     }
@@ -53,6 +54,7 @@ namespace KLAX {
             return;
         }
         if(generated==0){
+            if(!BeginHazard(!Busy(strips[0])&&SafeFormation(0)))return;
             generated=3;
             if(Tracing)TraceInfo("AF1 airborne B747 and two F-16s. Three moving zones.");
         }
