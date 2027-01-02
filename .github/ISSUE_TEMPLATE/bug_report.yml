@@ -11,7 +11,7 @@ body:
     id: versions
     attributes:
       label: Plugin version, game build and branch
-      placeholder: "Beta 7, game 0.8.1M, mod_feat"
+      placeholder: "Beta 8, game 0.8.1M, mod_feat"
     validations:
       required: true
   - type: dropdown
