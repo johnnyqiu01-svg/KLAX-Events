@@ -3,17 +3,17 @@
 <title>KLAX · Check installation</title>
 <style>
 body{font:16px/1.5 system-ui,sans-serif;background:#121821;color:#e8f0f4;margin:6vh auto;width:min(93%,770px)}h1{font-size:29px;margin:8px 0}small,.good{color:#89e4ca}.bad{color:#ffc56b}section{background:#1d2734;padding:15px 22px;border-radius:10px}p{color:#c0cdda}button{font:inherit;color:#122334;background:#86e2f6;border:none;padding:10px 18px;border-radius:6px;cursor:pointer}li{margin:10px 0;overflow-wrap:anywhere}ul{padding-left:20px}strong{color:white}code{overflow-wrap:anywhere}
-</style><main><small>KLAX EVENTS &nbsp; / &nbsp; BETA 7 &nbsp; / &nbsp; r20</small>
+</style><main><small>KLAX EVENTS &nbsp; / &nbsp; BETA 8 &nbsp; / &nbsp; r24</small>
 <h1>Check your installation</h1>
 <p>In Steam, choose Manage → Browse local files. Select the <strong>Mini Airways</strong> folder containing MiniAirways.exe. Use a desktop browser on Windows or SteamOS. A browser may describe folder access as an upload. This page works offline and sends nothing.</p>
 <section><input id="folder" hidden type="file" webkitdirectory multiple><button id="choose">Select game folder</button>
-<p id="summary" role="status">Checks file names and sizes, then reads only the KLAX map and plugin to compare them with this release.</p><ul id="list"></ul></section>
+<p id="summary" role="status">Checks names and sizes, reads KLAX.cm1 and doorstop_config.ini, and scans DLLs under BepInEx/plugins for extra copies. All checks run locally.</p><ul id="list"></ul></section>
 <p>Missing loader or game mods? Check the <strong>mod_feat</strong> branch and verify the game files through Steam. Missing or mismatched KLAX files? Close the game and extract the same KLAX-Mod.zip into the game folder on each device.</p>
 <p>After a successful check, start the game and look for both KLAX buttons in a blank Level Editor. File checks cannot confirm that Proton started the loader. See README.md for the SteamOS launch options.</p>
 <p>Diagnostics start off. Use <strong>Logs</strong> or <strong>F6 → Logs</strong> to enable, stop, export or delete local logs. Report bug saves a separate local file. Nothing uploads automatically.</p></main>
 <script>
-const required=['MiniAirways.exe','winhttp.dll','BepInEx/core/BepInEx.dll','BepInEx/core/BepInEx.Preloader.dll','BepInEx/core/0Harmony.dll','BepInEx/plugins/MiniAirwaysBaseMod/MiniAirwaysBaseMod.dll','BepInEx/plugins/MiniRealisticAirways.dll'];
-const signedFiles=[['KLAX.cm1',"8c88fe3329f198a916d555e2726760e4486cb37907a0d4e7079502e84987b2f8",592354],['BepInEx/plugins/KLAXEvents.dll',"84c776c376a98e89b3c59a96f5ea8165154b23f0370d5c31e0f01b156ef90601",356352]];
+const required=['MiniAirways.exe','winhttp.dll','doorstop_config.ini','BepInEx/core/BepInEx.dll','BepInEx/core/BepInEx.Preloader.dll','BepInEx/core/0Harmony.dll','BepInEx/plugins/MiniAirwaysBaseMod/MiniAirwaysBaseMod.dll','BepInEx/plugins/MiniRealisticAirways.dll'];
+const signedFiles=[['KLAX.cm1',"8c88fe3329f198a916d555e2726760e4486cb37907a0d4e7079502e84987b2f8",592354],['BepInEx/plugins/KLAXEvents.dll',"f38fd917c6a2963cf66ef1b01cc3dbbc8f818a23e31919a52ba083e1e059f7e6",394752]];
 async function inspect(files){
  const table=new Map(Array.from(files,f=>[f.webkitRelativePath.split('/').slice(1).join('/'),f]));
  const result=required.map(path=>[!!table.get(path)?.size,path]);
@@ -25,8 +25,28 @@ async function inspect(files){
   const same=Array.from(new Uint8Array(h),n=>n.toString(16).padStart(2,'0')).join('')===hash;
   result.push([same,path+(same?' · exact match':' · different build')]);
  }
- const copies=[...table.keys()].filter(k=>/^BepInEx\/plugins\/(.*\/)?KLAXEvents\.dll$/i.test(k));
- if(copies.length>1)result.push([false,'Extra plugin copies under BepInEx/plugins. Keep the supplied DLL only.']);
+ const ini=table.get('doorstop_config.ini');
+ if(ini?.size){
+  const settings=new Map();let general=false;
+  for(const line of (await ini.text()).split(/\r?\n/)){
+   const s=line.replace(/[;#].*$/,'').trim();
+   if(s.startsWith('[')){general=/^\[\s*general\s*\]$/i.test(s);continue}
+   const sep=s.indexOf('=');
+   if(general&&sep>0)settings.set(s.slice(0,sep).trim().toLowerCase(),s.slice(sep+1).trim());
+  }
+  result.push([/^true$/i.test(settings.get('enabled')||''),'Doorstop · [General] enabled = true']);
+  const pre=(settings.get('target_assembly')||'').replace(/\\/g,'/').replace(/^\.\//,'');
+  result.push([pre==='BepInEx/core/BepInEx.Preloader.dll','Doorstop · target_assembly should point to BepInEx/core/BepInEx.Preloader.dll']);
+ }
+ for(const [name,file] of table){
+  if(!/^BepInEx\/plugins\/.+\.dll$/i.test(name)||name===signedFiles[1][0])continue;
+  let found=/\/KLAXEvents\.dll$/i.test(name);
+  for(let i=0;i<file.size&&!found;i+=524288){
+   const chunk=new Uint8Array(await file.slice(i,i+524320).arrayBuffer());
+   found=new TextDecoder('windows-1252').decode(chunk).includes('local.klax.events');
+  }
+  if(found)result.push([false,'Possible extra KLAX plugin · '+name+' · move old copies outside the game folder.']);
+ }
  if([...table.keys()].some(k=>/\/KLAX\.cm1$/i.test(k)&&!table.has('KLAX.cm1')))result.push([false,'The map is inside another folder. Place KLAX.cm1 next to MiniAirways.exe.']);
  return result;
 }
@@ -38,7 +58,7 @@ picker.onchange=async()=>{
  try{
  const results=await inspect(picker.files);
  for(const [ok,name] of results){const row=document.createElement('li');row.className=ok?'good':'bad';row.textContent=(ok?'✓  ':'Check  ·  ')+name;list.append(row)}
- info.textContent=results.every(r=>r[0])?'Required files found. The map and plugin match Beta 7 r20.':'Check the highlighted files and try again. On SteamOS, match the capitalization shown.';
+ info.textContent=results.every(r=>r[0])?'Required files found. The map and plugin match Beta 8 r24.':'Check the highlighted files and try again. On SteamOS, match the capitalization shown.';
  }catch(e){info.textContent='Cannot read the selected files. Open this page in a desktop browser and select the game folder again.'}
  finally{picker.value='';button.disabled=false}
 };

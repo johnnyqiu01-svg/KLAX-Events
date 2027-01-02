@@ -19,7 +19,7 @@ namespace KLAX {
     }
     internal static void Configure(ConfigFile c){
         windMode=c.Bind("Shift","Wind",1,"0 off, 1 event-only, 2 on");
-        pace=c.Bind("Shift","Pace",1,"0 relaxed, 1 configured (standard), 2 busy, 3 chaos");
+        pace=c.Bind("Shift","Pace",1,"0 relaxed, 1 configured (standard), 2 busy, 3 challenge, 4 off");
         adaptive=c.Bind("Shift","Adaptive",true,"Wait briefly during heavy traffic");
         pointers=c.Bind("Shift","Pointers",true,"Show other controllers");
         enabledEvents=c.Bind("Shift","Events",0x1ffffff,"Enabled event bits in dispatch order");
@@ -36,7 +36,7 @@ namespace KLAX {
         if(!Decided||diagMode.Value!=1)diagMode.Value=0;
         var h=new Harmony("local.klax.monitor");
         Patch(h,realLand,"GoAround","MissedLog");
-        Protect(h);PrepareSeven(h);
+        Protect(h);PrepareSeven(h);PrepareEight(h,c);
         Monitor(h,typeof(IncomingLandingIndicator),"Start","TrackInbound",true);
     }
     static readonly Type realLand=Real("PatchLandCoroutine"),settings5=Real("Settings"),realPlugin=Real("Plugin"),safety=Real("SafetyDirector");
@@ -60,6 +60,7 @@ namespace KLAX {
         if(OurSector(self)&&__0&&__0.state==Aircraft.State.Landing)self.RecordMiss(__0,Convert.ToInt32(__2));
     }
     void InitFive(){
+        flowIn=Rate(demandIn);flowOut=Rate(demandOut);flowPace=Mathf.Clamp(pace.Value,0,4);ResetEight();if(mode=="host")Room.RefreshRates();
         currentSector=this;windSaved=disabledWind!=null;
         if(windSaved)windBefore=!(bool)disabledWind.GetValue(null);
         windOn=windBefore;began=Time.unscaledTime;
@@ -102,6 +103,7 @@ namespace KLAX {
     void RestoreWind(){if(windSaved){SetWind(windBefore);windSaved=false;}}
     bool hazardSent;
     void FiveUpdate(){
+        TickEight();CheckConvergence();
         if(!guest){if(hazardWarning&&!hazardSent)Bell();hazardSent=hazardWarning;}
         if(Input.GetKeyDown(KeyCode.F6)&&!Room.Visible&&!level.ShowingPauseMenu&&!level.ShowingOptions){panel=!panel;editId=0;placing=false;logQuestion=0;toolsPage=false;}
         if(guest)return;
@@ -117,7 +119,7 @@ namespace KLAX {
     }
     bool AdvanceClock(float dt){
         if(clock.Active)return clock.Due(dt);
-        if((enabledEvents.Value&0x7ffffff)==0)return false;
+        if(flowPace==4||(enabledEvents.Value&0x7ffffff)==0)return false;
         if(adaptive.Value&&clock.Remaining<=1&&loadDelay<35&&(BusySector()||Crowded())){
             loadDelay+=dt;return false;
         }
@@ -134,7 +136,7 @@ namespace KLAX {
     }
     void ScheduleBreak(){
         practice=false;
-        switch(pace.Value){
+        switch(flowPace){
             case 0:clock.Wait(120,240);break;
             case 2:clock.Wait(45,105);break;
             case 3:clock.Wait(25,75);break;

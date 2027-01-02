@@ -38,6 +38,7 @@ namespace KLAX {
         nextStorm=Time.unscaledTime+.18f;
         try{
             var weather=stormField.GetValue(null);
+            if(!guest)WeatherState(weather);
             var cells=weather==null?null:cellsField.GetValue(weather) as IList;
             rain.Clear();
             if(cells!=null)foreach(object cell in cells){

@@ -1,5 +1,7 @@
 # Local diagnostics and bug reports
 
+The optional offline installation checker reads file names and sizes in the selected folder. It reads KLAX.cm1, doorstop_config.ini and DLLs under BepInEx/plugins to verify the install and identify possible duplicate plugins. The checker sends nothing and never enables logging.
+
 **KLAX Events starts with logging off.** You can play solo, join a room and save a bug report with it off. The plugin has no automatic upload of diagnostics. Each installation has its own preference, even in a shared room.
 
 ## Your choice
@@ -14,7 +16,7 @@ Look inside the Mini Airways folder under `BepInEx/KLAX/` on Windows or when run
 
 | File | When created | Contents and retention |
 | --- | --- | --- |
-| `flight.log`, `previous.log` | After you opt in | Up to 1 MiB each. The older file rotates out as new entries arrive. Basic records performance, traffic and event state, command results, synchronization and report markers. Detailed adds troubleshooting entries for up to two minutes, including simulated flight callsigns and runway activity. |
+| `flight.log`, `previous.log` | After you opt in | Up to 1 MiB each. The older file rotates out as new entries arrive. Basic records performance (including peak elapsed frame time and physics step count), Steam send failure counts and result codes, traffic and event state, command results, synchronization and report markers. Detailed adds troubleshooting entries for up to two minutes, including simulated flight callsigns and runway activity. |
 | `report-*.txt` | You select **Save locally** in **Report bug** | Your typed note, incident time in UTC and shift time, game frame and event. Recent timing and sync details are included if logging was enabled when you opened the form. |
 | `export-*.txt` | You confirm **Export** | A copy of available rolling logs and a current summary. It can include earlier sessions even with logging now off. It excludes your written report. |
 

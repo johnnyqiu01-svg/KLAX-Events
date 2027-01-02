@@ -78,7 +78,7 @@ namespace KLAX {
         samples.Length=0;verboseUntil=0;SetChoice(enable);
         ResetWindow();statsStart=Time.realtimeSinceStartup;flushAt=statsStart+10;
         frames=0;worstFrame=worstRadar=0;
-        if(enable)Record(Header());
+        if(enable)RecordSession();else awaitingLogTag=false;
     }
     void ConfirmLogs(bool yes){
         int action=logQuestion;logQuestion=0;

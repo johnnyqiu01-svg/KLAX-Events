@@ -8,7 +8,7 @@ using UnityEngine;
 namespace KLAX {
  public sealed partial class Sector {
     class FixInfo {
-        internal int Id,Kind,Alt,Speed,Next,Heading,Count;
+        internal int Id,Kind,Alt,Speed,Next,Heading,Count,Inside;
         internal string Name;
         internal bool Pending;
         internal Vector2 Pos;
@@ -47,7 +47,7 @@ namespace KLAX {
         }
         if(a)f.Alt=Step(fixAlt.GetProperty("altitude_",Any).GetValue(a,null));
         if(b)f.Speed=Step(fixSpeed.GetField("speed_",Any).GetValue(b));
-        if(h){f.Heading=h.ClockWise?1:0;f.Count=h.HoveringAircraft.Count+h.PresignAircraft.Count;}
+        if(h){f.Heading=h.ClockWise?1:0;f.Inside=h.HoveringAircraft.Count;f.Count=f.Inside+h.PresignAircraft.Count;}
         if(p&&p.GetArrowContainerTransform()){
             f.Heading=Mathf.RoundToInt(p.GetHeading());
             if(p.HasNextHop()&&p.GetNextHop())f.Next=p.GetNextHop().GetInstanceID();
@@ -68,7 +68,7 @@ namespace KLAX {
             w.Write((byte)list.Length);
             foreach(var f in list){
                 w.Write(f.Id);w.Write((byte)f.Kind);w.Write(f.Pos.x);w.Write(f.Pos.y);w.Write(f.Pending);
-                w.Write((byte)f.Alt);w.Write((byte)f.Speed);w.Write(f.Next);w.Write((short)f.Heading);w.Write((byte)f.Count);
+                w.Write((byte)f.Alt);w.Write((byte)f.Speed);w.Write(f.Next);w.Write((short)f.Heading);w.Write((byte)f.Count);w.Write((byte)f.Inside);
                 var name=Encoding.UTF8.GetBytes(f.Name);w.Write((byte)name.Length);w.Write(name);
             }
         });
@@ -81,12 +81,12 @@ namespace KLAX {
         var incoming=new List<FixInfo>();
         for(int i=0;i<count;i++){
             var f=new FixInfo{Id=r.ReadInt32(),Kind=r.ReadByte(),Pos=new Vector2(r.ReadSingle(),r.ReadSingle()),Pending=r.ReadBoolean(),
-                Alt=r.ReadByte(),Speed=r.ReadByte(),Next=r.ReadInt32(),Heading=r.ReadInt16(),Count=r.ReadByte()};
+                Alt=r.ReadByte(),Speed=r.ReadByte(),Next=r.ReadInt32(),Heading=r.ReadInt16(),Count=r.ReadByte(),Inside=r.ReadByte()};if(f.Inside>f.Count)return;
             int size=r.ReadByte();if(size>20||f.Id==0||f.Kind>4||f.Kind==4&&(f.Next<0||f.Next>8)||!(f.Pos.sqrMagnitude<65536)||f.Speed>3||f.Alt>3)return;
             var bytes=r.ReadBytes(size);if(bytes.Length!=size)return;f.Name=SafeName(Encoding.UTF8.GetString(bytes));incoming.Add(f);
         }
         if(r.BaseStream.Position!=r.BaseStream.Length)return;
-        lastMetaSeq=seq;waitingDetails=false;
+        lastMetaSeq=seq;hasDetails=true;waitingDetails=false;
         details.Clear();foreach(var f in incoming)details[f.Id]=f;
         FixInfo current;
         if(holdingFix!=0&&(!details.TryGetValue(holdingFix,out current)||current.Pending||current.Count!=0||
@@ -179,7 +179,7 @@ namespace KLAX {
                 for(float j=10*s;j<len-4*s;j+=12*s)
                     Stroke(at+unit*j,at+unit*Mathf.Min(len-2*s,j+6*s),Mathf.Max(1.5f,1.45f*s),new Color(1,1,1,.65f));
             }
-            if(f.Kind==2)label+=(f.Heading!=0?" CW ":" CCW ")+f.Count;
+            if(f.Kind==2)DrawOrbit(f,at,s);
             if(f.Kind==1||f.Kind==3){
                 var direction=f.Heading*Mathf.Deg2Rad;
                 var end=at+new Vector2(Mathf.Sin(direction),-Mathf.Cos(direction))*25*s;

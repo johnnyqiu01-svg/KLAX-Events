@@ -16,7 +16,7 @@ namespace KLAX {
     }
     string Stats(){
         var f=guest?remote:null;
-        return Ui.T("Landing")+"  "+(f!=null?f.Landings:arrivals)+"     "+Ui.T("Takeoff")+"  "+(f!=null?f.Departures:releases)+
+        return "✓ "+(f!=null?f.Delivered:GameDataWhiteBoard.GetAircraftNumber())+"    "+Ui.T("Landing")+"  "+(f!=null?f.Landings:arrivals)+"     "+Ui.T("Takeoff")+"  "+(f!=null?f.Departures:releases)+
             "     GA  "+(f!=null?f.Misses:misses)+"     "+L(8)+"  "+(f!=null?f.Events:totalEvents)+"     +"+(f!=null?f.Alert.Points:points);
     }
     string L(int key){return Local(Locale5.Raw(key));}
@@ -38,6 +38,7 @@ namespace KLAX {
             if(editMode==1&&ev.type==EventType.Repaint){
                 FixInfo fix;if(details.TryGetValue(editId,out fix)){
                     Stroke(ScreenPoint(fix.Pos),ev.mousePosition,1.1f*s,new Color(1,1,1,.5f));
+                    if(fix.Kind==2)DrawOrbit(fix,ev.mousePosition,s);
                     Icon(ev.mousePosition,15*s,fix.Kind==2?0:1,Mint,fix.Kind==2?0:45);
                 }
             }
@@ -62,20 +63,22 @@ namespace KLAX {
             caption.fontSize=14;title.fontSize=18;
             Fill(new Rect(0,0,666,422),new Color(.055f,.067f,.08f,.99f));
             Fill(new Rect(0,0,4,422),Cyan);
-            Fit(new Rect(18,13,345,29),"KLAX   /   "+(guest?Ui.T("Waypoint"):L(8))+"     "+(practice?L(9):"F6"),title);
+            Fit(new Rect(18,13,194,29),"KLAX   /   "+(guest?Ui.T("Waypoint"):L(8))+"     "+(practice?L(9):"F6"),title);
+            if(Tile(216,11,156,E(0),difficultyPage)){difficultyPage=!difficultyPage;toolsPage=false;}
             if(Tile(378,11,121,B(0)))OpenReport();
-            if(Tile(505,11,86,LogWords.Text(0),toolsPage)){toolsPage=!toolsPage;logQuestion=0;}
+            if(Tile(505,11,86,LogWords.Text(0),toolsPage)){difficultyPage=false;toolsPage=!toolsPage;logQuestion=0;}
             if(Tile(597,11,50,"×")){panel=false;editId=0;logQuestion=0;toolsPage=false;}
             Fit(new Rect(12,47,640,24),Stats(),caption);
             if(toolsPage)ToolsPanel();
+            else if(difficultyPage)Difficulty();
             else if(guest)GuestPanel();
             else{
-                int wm=Mathf.Clamp(windMode.Value,0,2),pm=Mathf.Clamp(pace.Value,0,3);
+                int wm=Mathf.Clamp(windMode.Value,0,2);
                 if(Tile(18,82,207,L(10)+"   "+L(11+wm),wm!=0)){
                     windMode.Value=(wm+1)%3;
                     if(wm==0&&clock.Active&&changed&&(clock.Current==Incident.Winds||clock.Current==Incident.Ocean)&&windSock==null)BeginWind();
                 }
-                if(Tile(230,82,207,L(14)+"   "+new[]{"120–240",restMin+"–"+restMax,"45–105","25–75"}[pm]+" s"))pace.Value=(pm+1)%4;
+                if(Tile(230,82,207,Profile()))difficultyPage=true;
                 if(Tile(442,82,205,L(15)+"   "+L(adaptive.Value?13:11),adaptive.Value))adaptive.Value=!adaptive.Value;
                 for(int j=0;j<10;j++){
                     int id=page*10+j;if(id>=Dispatch.Names.Length)break;float x=18+(j%2)*316,y=131+(j/2)*43;int mask=1<<id;

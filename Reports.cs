@@ -90,8 +90,20 @@ namespace KLAX {
         recent.Add(Words.Timer((int)Stamp)+"   "+item);
     }
     string Header(){
-        return "KLAX 1.6.2-beta.7-r20 / "+Application.version+" / "+Application.platform+" / "+mode+
+        return "KLAX 1.6.2-beta.8-r24 / "+Application.version+" / "+Application.platform+" / "+mode+
           " / "+Screen.width+"x"+Screen.height+" / shift "+Session.ToString("X")+" / session "+Room.SessionCode;
+    }
+    bool awaitingLogTag;
+    void RecordSession(){
+        awaitingLogTag=guest&&Logging&&Room.SessionCode=="local";
+        if(Logging)Record(Header());
+    }
+    void CompleteLogTag(string tag){
+        if(!awaitingLogTag)return;
+        if(!Logging){awaitingLogTag=false;return;}
+        if(tag=="local"||samples.Length>12288)return;
+        Record("shift "+Session.ToString("X")+" / session "+tag);
+        awaitingLogTag=false;
     }
     void Record(string text){
         if(!Logging||samples.Length>12288)return;
@@ -99,16 +111,23 @@ namespace KLAX {
         samples.Append(Stamp.ToString("F2",System.Globalization.CultureInfo.InvariantCulture)).Append(' ').AppendLine(text);
     }
     void FlushLog(){if(samples.Length>0){if(Logging)Journal.Append(samples.ToString());samples.Length=0;}}
+    int stepsNow,maxPhysics;
+    long lastWall,maxWall;
+    void FixedUpdate(){if(Logging)stepsNow++;}
     void Sample(){
-        if(!Logging)return;
+        if(!Logging){stepsNow=maxPhysics=0;lastWall=maxWall=0;return;}
+        long tick=System.Diagnostics.Stopwatch.GetTimestamp();
+        if(lastWall!=0)maxWall=Math.Max(maxWall,tick-lastWall);
+        lastWall=tick;maxPhysics=Math.Max(maxPhysics,stepsNow);stepsNow=0;
         float now=Time.realtimeSinceStartup;
         FrameSample();
         frames++;worstFrame=Mathf.Max(worstFrame,Time.unscaledDeltaTime);
         if(now<flushAt)return;
         if(MetricsOn)Record("fps="+Mathf.RoundToInt(frames/Mathf.Max(.1f,now-statsStart))+" maxMs="+(int)(worstFrame*1000)+
+            " wallMaxMs="+(maxWall*1000/System.Diagnostics.Stopwatch.Frequency)+" maxPhysicsSteps="+maxPhysics+
             " radarMs="+(int)(worstRadar*1000)+" traffic="+(guest?(remote==null?0:remote.Planes.Length):AircraftManager.GetAircraft().Length)+
             " "+TimingSummary()+" speed="+Time.timeScale.ToString("F1")+" seq="+(guest&&remote!=null?remote.Seq:serial));
-        frames=0;worstFrame=worstRadar=0;statsStart=now;flushAt=now+10;
+        maxWall=0;maxPhysics=0;frames=0;worstFrame=worstRadar=0;statsStart=now;flushAt=now+10;
         FlushLog();
     }
     void OpenReport(){
@@ -191,8 +210,10 @@ namespace KLAX {
             if(Tile(350,82,185,(category==0?"–":V(6+category))+"   >")&&!submitting)category=(category+1)%6;
             var style=new GUIStyle(GUI.skin.textArea){font=uiFont,fontSize=16,wordWrap=true,richText=false};
             float h=Mathf.Max(124,style.CalcHeight(new GUIContent(reportText+" "),490)+18);
-            scroll=GUI.BeginScrollView(new Rect(24,114,512,128),scroll,new Rect(0,0,490,h));
-            Handheld.Field(new Rect(0,0,490,h),"klax-note",true);
+            var viewport=new Rect(24,114,512,128);
+            // Exclude the visible field in outer coordinates, regardless of scroll.
+            Handheld.Field(new Rect(viewport.x,viewport.y,490,viewport.height),"klax-note",true);
+            scroll=GUI.BeginScrollView(viewport,scroll,new Rect(0,0,490,h));
             GUI.SetNextControlName("klax-note");
             string text=GUI.TextArea(new Rect(0,0,490,h),reportText,1600,style);
             if(!submitting)reportText=text;

@@ -141,7 +141,7 @@ namespace KLAX {
         }
         bool available=!level.ShowingPauseMenu && !level.ShowingOptions &&
             !(UpgradeManager.Instance && UpgradeManager.Instance.HasShowingUpgradePanel) && !PairSelection;
-        bool show=available && !Room.Visible&&!panel&&!ReportPaused;
+        bool show=available && !Room.Visible&&!panel&&!ReportPaused&&(!guest||ScopeReady&&!YieldControls());
         if(controls.gameObject.activeSelf!=available)controls.gameObject.SetActive(available);
         controls.Refresh();
         int state=(available?1:0)|(show?2:0)|(shared?4:0)|(guest?8:0)|(fullView?16:0)|((Room.Visible||panel||ReportPaused)?32:0);

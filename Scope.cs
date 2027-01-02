@@ -17,14 +17,24 @@ namespace KLAX {
         return null;
     }
     Func<int> flightKeys=FlightKeys();
-    int hoverId,previewId,lastPreview,askedSeq,inFlightId,inFlightOrder,inFlightValue;
+    int hoverId,previewId,lastPreview,askedSeq;
+    // Pending wire orders outlive a gesture. Keep only one source of identity.
+    int inFlightId {get{return sentOrder.Id;}}
+    int inFlightOrder {get{return sentOrder.Order;}}
+    int inFlightValue {get{return sentOrder.Value;}}
     float previewUntil,nextQuery;
     float[] path;
     bool adjusted;
     void ResetGestures(){
-        hoverId=previewId=lastPreview=askedSeq=inFlightId=previewFocus=0;expireFocus=0;lastSnap=-1;
-        previewUntil=nextQuery=sendAfter=0;
-        adjusted=railMoving=secondTap=false;dragId=0;path=null;buffered.Clear();
+        clicked=hoverId=previewId=lastPreview=askedSeq=previewFocus=0;expireFocus=0;lastSnap=-1;
+        previewUntil=nextQuery=0;
+        adjusted=railMoving=secondTap=false;dragId=0;path=null;
+        // Cancel unsent gestures, but keep a takeoff already acknowledged busy
+        // within its original short deadline. A menu never extends that deadline.
+        for(int n=buffered.Count;n>0;n--){
+            var q=buffered.Dequeue();
+            if(q.BusyRetry&&q.Until>Time.realtimeSinceStartup)buffered.Enqueue(q);
+        }
     }
     int FlightMask(){
         if(flightKeys!=null){
@@ -89,13 +99,19 @@ namespace KLAX {
     byte[] ProcessOrder(SteamLink.Peer peer,Request q,out int result){
         float[] xy=null;
         try{
+            denialFrame=-1;
             result=Handle(peer,q);
-            if(result==0&&q.Order!=2&&q.Order!=3&&q.Order!=5&&commandAircraft&&!Rolling(commandAircraft)){
+            if(denialFrame!=Time.frameCount&&AudioManager.instance){
+                if(result==15)AudioManager.instance.PlayAngleTooSteep(0);
+                else if(result==2||result==6||result==7||result==8||result>=12&&result<=14)
+                    AudioManager.instance.PlayCanNotComply();
+            }
+            if(result==0&&q.Order!=2&&q.Order!=3&&q.Order!=5&&q.Order<10&&commandAircraft&&!Rolling(commandAircraft)){
                 try{
                     // Some waypoint commands update the forecast without showing
                     // a line. Ask the same predictor used by ShowFlyingPath once.
-                    if(commandLine==null&&forecast!=null)
-                        commandLine=forecast.Invoke(commandAircraft,new object[]{600}) as List<Vector3>;
+                    if((commandLine==null||commandAircraft.NextWayPoint||commandAircraft.HARWNxtWP)&&forecast!=null)
+                        commandLine=forecast.Invoke(commandAircraft,new object[]{900}) as List<Vector3>;
                     xy=SampleRoute(commandAircraft,commandLine);
                 }catch(Exception e){Logger.LogWarning("Route unavailable. "+e.Message);}
             }
@@ -104,6 +120,7 @@ namespace KLAX {
     }
     static float[] SampleRoute(Aircraft a,List<Vector3> points){
         if(points==null||points.Count<2)return null;
+        points=ExtendIntercept(a,points);
         Vector2 origin=a.transform.position;
         int start=-1;float best=1;
         for(int i=0;i<points.Count;i++){
@@ -134,7 +151,10 @@ namespace KLAX {
             peer.LastPreview=stamp;peer.NextPreview=Time.realtimeSinceStartup+.22f;
             var a=AircraftManager.GetAircraft().FirstOrDefault(x=>x&&x.GetInstanceID()==id);
             if(!a||FlightMode(a)==0||Rolling(a))return;
-            xy=SampleRoute(a,cachedPath==null?null:cachedPath.GetValue(a) as List<Vector3>);
+            var line=cachedPath==null?null:cachedPath.GetValue(a) as List<Vector3>;
+            if(forecast!=null&&(a.NextWayPoint||a.HARWNxtWP||line==null||line.Count<2))
+                line=forecast.Invoke(a,new object[]{900}) as List<Vector3>??line;
+            xy=SampleRoute(a,line);
             if(xy!=null)link.Send(Wire.Preview(shift,stamp,id,xy),false,false,peer);
         }
     }
@@ -150,9 +170,10 @@ namespace KLAX {
         float nearest=float.PositiveInfinity;int at=0;
         for(int i=0;i<line.Length;i+=2){
             float d=(new Vector2(line[i],line[i+1])-new Vector2(t.X,t.Y)).sqrMagnitude;
-            if(d<nearest){nearest=d;at=i;}
+            if(d<nearest){nearest=d;at=i;}else if(nearest<.4f&&d>nearest+.06f)break;
         }
         if(nearest>1)return;
+        if(!ShowingRoute(t.Id))alpha*=Mathf.Clamp01((clickEnd-Time.realtimeSinceStartup)*5);
         float gap=Mathf.Max(11*s,.50f*PixelsPerUnit),next=22*s;
         float room=(t.State==5||t.State==3&&NearDeparture(new Vector2(t.X,t.Y)))?DeparturePreview*PixelsPerUnit:float.MaxValue;
         for(int i=at+2;i<line.Length;i+=2){

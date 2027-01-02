@@ -48,7 +48,7 @@ namespace KLAX {
         else HideLocal();
     }
     void StopSix(){
-        leases.Clear();EndReport();FlushLog();
+        awaitingLogTag=false;leases.Clear();EndReport();FlushLog();
         for(int i=0;i<2;i++)if(mirrors[i]){Destroy(mirrors[i].gameObject);mirrors[i]=null;}
         mirrored=-1;skipPairVisual=false;
         parallelTest=null;protectedPlanes.Clear();pairCandidates.Clear();
@@ -60,12 +60,14 @@ namespace KLAX {
     void SixUpdate(){
         ReportTick();Sample();
         if(guest){
+            if(awaitingLogTag&&remote!=null)CompleteLogTag(Room.SessionCode);
             LinkHealth();RequestDetails();
             if(FreshRadar){lastFresh=Time.realtimeSinceStartup;}
             else if(Time.realtimeSinceStartup-lastFresh>3.5f&&Time.realtimeSinceStartup>peerRetry&&!string.IsNullOrEmpty(Room.Peers))Reconnect();
         }
     }
     void Reconnect(){
+        if(failed)return;
         peerRetry=Time.realtimeSinceStartup+7;
         SyncNote("resync requested");Record("reconnect");CloseLink();peers=null;networkError=false;RefreshLink();
     }
@@ -362,7 +364,7 @@ namespace KLAX {
             var delta=q-p;float d=delta.magnitude;
             if(d>Screen.width*.35f)return;
             while(next<d){
-                Icon(p+delta*(next/d),8*s,5,new Color(1,1,1,.88f),Bearing(delta));next+=gap;
+                Icon(p+delta*(next/d),8*s,5,new Color(1,1,1,.88f*Mathf.Clamp01((clickEnd-Time.realtimeSinceStartup)*5)),Bearing(delta));next+=gap;
             }
             next-=d;p=q;
         }
@@ -372,7 +374,7 @@ namespace KLAX {
         var planes=remote.Planes;
         for(int i=0;i<planes.Length;i++){
             var a=planes[i];int strip=a.ProtectedStrip;
-            FinalArrows(a,s);
+            if(a.Id==PreviewTarget&&!ShowingRoute(a.Id))FinalArrows(a,s);
             if(strip==0||strip%2==0)continue;
             var p=Plot(a);
             foreach(var b in planes)if(b.ProtectedStrip==strip+1&&(p-Plot(b)).sqrMagnitude<9*PixelsPerUnit*PixelsPerUnit)
@@ -403,7 +405,7 @@ namespace KLAX {
         else if(guest&&remote.EndCode!=0)line=EventText(remote.EndKind,remote.EndCode);
         else if(!guest&&Time.unscaledTime<finishUntil)line=EventText(finishKind,finishCode);
         if(line!=null){
-            var r=Centered(new Vector2(Screen.width/2,92*s),Mathf.Min(408*s,Screen.width*.77f),23*s);
+            var r=Centered(new Vector2(Screen.width/2,(weatherPhase!=0?131:106)*s),Mathf.Min(408*s,Screen.width*.77f),23*s);
             Fill(r,PanelColor);Fit(r,line,caption);
         }
     }

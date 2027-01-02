@@ -42,7 +42,7 @@ namespace KLAX {
                     var go=realLand==null?null:realLand.GetMethod("GoAround",Any);
                     if(go!=null)go.Invoke(null,new object[]{priority,true,Enum.ToObject(go.GetParameters()[2].ParameterType,0)});
                     else priority.SetFlyHeading(priority.heading);
-                    phase=2;releaseAt=e+6;targetId=0;
+                    phase=2;releaseAt=e+6;
                 }
             }
             return;
@@ -60,6 +60,7 @@ namespace KLAX {
             var mgr=AircraftManager.Instance;
             if(!mgr.outboundAircraft.Remove(flight))return;
             if(!mgr.inboundAircraft.Contains(flight))mgr.inboundAircraft.Add(flight);
+            returnFlight=flight;returnId=flight.GetInstanceID();
             flight.direction=Aircraft.Direction.Inbound;
             flight.HARWCurWP=null;flight.SetFlyHeading(flight.heading);
             // The aircraft remains inbound if the bonus expires in the circuit.

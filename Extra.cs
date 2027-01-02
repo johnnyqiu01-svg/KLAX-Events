@@ -263,7 +263,9 @@ namespace KLAX {
             }else{if(!priority)return;pos=priority.transform.position;}
             var center=ScreenPoint(pos);
             DrawZone(pos,36*s*cam.orthographicSize/Screen.height,k==Incident.Evening?Cyan:Color.yellow);
-            Fill(new Rect(center.x-30*s,center.y+19*s,60*s,20*s),PanelColor);
+            bool badge=k==Incident.Medical||k==Incident.Missed||k==Incident.Radio||k==Incident.Fuel;
+            Fill(new Rect(center.x-(badge?46:30)*s,center.y+19*s,(badge?76:60)*s,20*s),PanelColor);
+            if(badge)MissionIcon(k,center+new Vector2(-36,29)*s,s,n.Stage);
             Fit(new Rect(center.x-30*s,center.y+19*s,60*s,20*s),k==Incident.Wake?"HEAVY":k==Incident.Evening?"PAC":k==Incident.Engine?"ENG":k==Incident.Fuel?"FUEL":k==Incident.Radio?"NORDO":k==Incident.Missed?"GA":"MED",caption);
         }
         if(k==Incident.Shore){
@@ -280,6 +282,7 @@ namespace KLAX {
         }
         if(radius>0)DrawZone(zone,radius,color);
         var p=ScreenPoint(zone);
+        if(n.Stage==0)Icon(p+new Vector2(Mathf.Sin(markBearing*Mathf.Deg2Rad),-Mathf.Cos(markBearing*Mathf.Deg2Rad))*20*s,12*s,5,color,markBearing);
         var old=GUI.matrix;GUIUtility.RotateAroundPivot(markBearing,p);
         if(k==Incident.Stadium){
             if(!falcon)falcon=Mark(1);

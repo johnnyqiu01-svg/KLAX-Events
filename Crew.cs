@@ -40,7 +40,7 @@ namespace KLAX {
     static Track DescribeFix(Waypoint w){return Symbol(w.GetInstanceID(),w.color,(int)w.shapeCode,w.transform.position);}
     static IEnumerable<Waypoint> Waypoints(){
         if(!WaypointManager.Instance)return Enumerable.Empty<Waypoint>();
-        return WaypointManager.Instance.GetAllWaypoints().Where(w=>w&&w.gameObject.activeInHierarchy&&w.Interactable&&!w.Invisible).Take(96);
+        return WaypointManager.Instance.GetAllWaypoints().Where(w=>w&&w.gameObject.activeInHierarchy&&VisibleFix(w)).Take(96);
     }
     static bool WaitingTask(TakeoffTask task){
         return task && task.isActiveAndEnabled && task.apron && task.apron.Interactable && task.apron.isOccupied &&
@@ -69,8 +69,10 @@ namespace KLAX {
         bool start=q.Value%2==0;
         var r=strips[index];
         if(!r||r==ExternalClosure()||(start?r.DisableTakeoffStart:r.DisableTakeoffEnd))return 6;
-        if(TakeoffTask.CurrentCommandingTakeoffTask||Aircraft.CurrentCommandingAircraft||
-           (WaypointPropsManager.Instance&&WaypointPropsManager.Instance.HasPlacingProps))return 1;
+        var hostTask=TakeoffTask.CurrentCommandingTakeoffTask;
+        if(hostTask&&(hostTask.GetInstanceID()==q.Id||TakeoffTask.CurrentCommandingRunway==r))return 1;
+        var props=WaypointPropsManager.Instance;
+        bool placingLocal=props&&props.HasPlacingProps;
         var hostPoint=TakeoffTask.CurrentCommandingTakeoffPoint;
         var hostRunway=TakeoffTask.CurrentCommandingRunway;
         var task=TakeoffTaskManager.Instance.Aprons.Where(v=>v).Select(v=>v.takeoffTask).FirstOrDefault(x=>WaitingTask(x)&&x.GetInstanceID()==q.Id);
@@ -93,6 +95,10 @@ namespace KLAX {
         if(created!=null)created.AddListener(confirm);
         var apron=task.apron;
         try{
+            TakeoffTask.CurrentCommandingTakeoffTask=null;
+            TakeoffTask.CurrentCommandingRunway=null;
+            TakeoffTask.CurrentCommandingTakeoffPoint=null;
+            if(placingLocal)props.HasPlacingProps=false;
             task.OnPointDown();
             if(!task.inCommand)return 1;
             TakeoffTask.CurrentCommandingTakeoffTask=task;
@@ -105,7 +111,9 @@ namespace KLAX {
             if(task)task.inCommand=false;
             TakeoffTask.CurrentCommandingTakeoffPoint=hostPoint;
             TakeoffTask.CurrentCommandingRunway=hostRunway;
-            TakeoffTask.CurrentCommandingTakeoffTask=null;
+            TakeoffTask.CurrentCommandingTakeoffTask=hostTask;
+            if(placingLocal&&props)props.HasPlacingProps=true;
+            if(hostTask&&hostTask.inCommand)foreach(var strip in strips)if(strip)strip.ShowTakeoffPoints();
         }
     }
     // During the roll queue a heading or waypoint through the realism mod. It
@@ -150,7 +158,7 @@ namespace KLAX {
         if(a.state==Aircraft.State.TouchedDown){t.State=6;t.Angle=a.heading;t.Call=a.callsign;return t;}
         t.Call=a.callsign;t.Angle=a.heading;t.State=FlightMode(a);
         // The realism mod also accepts speed presets during the roll.
-        if(!t.Selectable)return t;
+        t.Crossing=converging.Contains(t.Id);
         if(t.State==3){
             var w=Destination(a);
             if(w){t.HasExit=true;t.ExitX=w.transform.position.x;t.ExitY=w.transform.position.y;}
@@ -160,9 +168,12 @@ namespace KLAX {
             var alt=altitudeType==null?null:a.GetComponent(altitudeType);
             if(alt && !(bool)altitudeDisabled.GetValue(alt)){
                 t.Alt=Step(altitude.GetValue(alt));
-                if(advisory!=null&&canChange!=null&&climb!=null&&descend!=null&&(bool)canChange.Invoke(alt,null)){
-                    int action=Convert.ToInt32(advisory.GetValue(alt));
-                    if(action==0||action==3)t.Goal=Step(goalAltitude.GetValue(alt));
+                int action=advisory!=null?Convert.ToInt32(advisory.GetValue(alt)):0;
+                t.Tcas=AdvisoryCode(a,action);
+                if(action==1||action==2)t.Maneuver=Maneuver(alt);
+                if(!t.Selectable||advisory!=null&&canChange!=null&&climb!=null&&descend!=null&&((bool)canChange.Invoke(alt,null)||Rolling(a))){
+                    t.Goal=Step(goalAltitude.GetValue(alt));
+                    if(t.State==5&&t.Goal==0)t.Goal=1;
                 }
             }
             var sp=speedType==null?null:a.GetComponent(speedType);
@@ -226,10 +237,12 @@ namespace KLAX {
                 if(!fix)return 3;
                 if(t.State==3&&t.Alt==1&&fix==Destination(a))return 8;
                 if(t.State==5){
+                    if(!Feasible(a,fix))return RefuseTurn(a);
                     if(!AfterRoll(a,Mathf.RoundToInt(a.heading),fix))return 2;
-                }else if(!Feasible(a,fix))return 15;else if(!Route(a,fix))return 2;
+                }else if(!Feasible(a,fix))return RefuseTurn(a);else if(!Route(a,fix))return 2;
                 break;
-              case 2:
+              case 10:case 11:case 2:
+                if(q.Order!=(t.Tcas==1?10:t.Tcas==2?11:2)||q.Maneuver!=t.Maneuver)return 13;
                 if(t.Goal==0||Math.Abs(q.Value-t.Goal)!=1)return 13;
                 (q.Value>t.Goal?climb:descend).Invoke(a.GetComponent(altitudeType),null);
                 if(Step(goalAltitude.GetValue(a.GetComponent(altitudeType)))!=q.Value)return 2;
@@ -240,10 +253,10 @@ namespace KLAX {
                 if(Step(speedGoal.Invoke(a.GetComponent(speedType),null))!=q.Value)return 2;
                 break;
               case 4:
-                if(!t.HasExit||t.Alt==1)return 2;
+                if(!t.HasExit)return 2;if(t.Alt==1)return 8;
                 var w=Destination(a);
                 if(!w)return 2;
-                if(!Feasible(a,w))return 15;
+                if(!Feasible(a,w))return RefuseTurn(a);
                 if(!Route(a,w))return 2;
                 break;
               default:return 2;

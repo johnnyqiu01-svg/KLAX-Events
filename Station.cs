@@ -53,6 +53,8 @@ namespace KLAX {
         });
     }
     void GuestInstruments(){
+        var counter=FindObjectOfType<AircraftCountUI>();
+        if(counter)ShowIndicator(counter);
         var c=ClockController.Instance;
         if(c&&handField!=null&&faceField!=null&&dateField!=null){
             guestHand=handField.GetValue(c) as Transform;
@@ -100,6 +102,7 @@ namespace KLAX {
         if(mode=="solo")return;
         guest=mode=="guest";
         if(!guest && mode!="host"){networkError=true;return;}
+        soundNumber=0;
         shift=DateTime.UtcNow.Ticks;
         RefreshLink();
     }
@@ -108,6 +111,11 @@ namespace KLAX {
         if(next==peers && !networkError)return;
         if(networkError && Time.realtimeSinceStartup<retry)return;
         retry=Time.realtimeSinceStartup+3;
+        if(!guest&&link!=null&&!networkError){
+            try{link.Reconcile(next,false);peers=next;metaDue=true;}
+            catch(Exception e){NetworkFailed(e);}
+            return;
+        }
         CloseLink();peers=next;
         networkError=guest && string.IsNullOrEmpty(peers);
         if(string.IsNullOrEmpty(peers))return;
@@ -121,11 +129,11 @@ namespace KLAX {
     }
     void CloseLink(){
         if(link!=null){var old=link;link=null;try{old.Dispose();}catch(Exception e){Logger.LogWarning(e.Message);}}
-        leases.Clear();ackId=0;
-        ResetShared();ResetGestures();previousFrame=remote=null;selectedPlane=dragId=0;awaiting=lastRequest=0;feedbackUntil=0;
+        leases.Clear();ackId=0;hasDetails=false;
+        ResetShared();ResetOrders();previousFrame=remote=null;selectedPlane=dragId=0;
     }
     void StopStation(){
-        metaDue=false;CloseLink();orders.Clear();controllers.Clear();
+        commandCount=commandRefused=commandRetries=0;metaDue=false;CloseLink();orders.Clear();controllers.Clear();
         railAnchor=null;trayFor=0;
         if(localHud){localHud.alpha=oldAlpha;localHud.blocksRaycasts=oldRaycasts;localHud=null;}
         guestHand=null;guestDate=null;shownDay=0;shownLocale=null;
@@ -162,13 +170,17 @@ namespace KLAX {
         try{
             if(receiver==null)receiver=Receive;
             link.Poll(guest,receiver);
+            if(link!=null&&link.Failed>0){
+                if(MetricsOn)Record("steam send failures="+link.Failed+" result="+link.LastError);
+                link.Failed=0;
+            }
             UpdatePointers();
             if(guest){
                 if(remote!=null && !Connected){CancelHold();placing=false;ResetGestures();selectedPlane=dragId=0;}
                 if(Connected){
                     cam.orthographicSize=Mathf.Max(remote.HalfHeight,remote.HalfWidth/cam.aspect);
                     cam.transform.position=new Vector3(remote.X,remote.Y,cam.transform.position.z);
-                    if(!ReportPaused&&!panel&&!placing)GuestInput();
+                    if(ScopeReady&&!ReportPaused&&!panel&&!placing)GuestInput();
                 }
             }else if(AircraftManager.Instance && level.state==Level03Manager.State.S8NormalGameplay && Time.realtimeSinceStartup>=nextFrame && link.Count>0){
                 nextFrame=Time.realtimeSinceStartup+.1f;
@@ -258,7 +270,7 @@ namespace KLAX {
         if(!string.IsNullOrEmpty(lowExit))f.Low=1+Array.FindIndex(f.Planes,t=>t.State==3&&t.Call==lowExit);
         fixTracks.Clear();
         if(WaypointManager.Instance)foreach(var w in WaypointManager.Instance.GetAllWaypoints()){
-            if(w&&w.gameObject.activeInHierarchy&&!w.Invisible&&(w.Interactable||w.GetType()==typeof(Waypoint)))fixTracks.Add(DescribeFix(w));
+            if(w&&w.gameObject.activeInHierarchy&&VisibleFix(w))fixTracks.Add(DescribeFix(w));
             if(fixTracks.Count>=96)break;
         }
         foreach(var t in f.Planes)if(t.HasExit&&fixTracks.Count<96){
@@ -266,7 +278,7 @@ namespace KLAX {
             foreach(var fix in fixTracks)if(Mathf.Abs(fix.X-t.ExitX)+Mathf.Abs(fix.Y-t.ExitY)<.01f){present=true;break;}
             if(!present)fixTracks.Add(Symbol(t.Id,Ink(t),t.Shape,new Vector2(t.ExitX,t.ExitY)));
         }
-        f.Fixes=fixTracks.ToArray();
+        f.Fixes=fixTracks.ToArray();FillEight(f);
         return f;
     }
     void Receive(SteamLink.Peer p,byte[] b){
@@ -277,8 +289,8 @@ namespace KLAX {
                 float[] route;float rate;
                 int receipt=Wire.ReadReceipt(b,remote.Shift,awaiting,out route,out rate);
                 if(receipt>=0){lastAckMs=sentAt<0?-1:1000*(Time.realtimeSinceStartup-sentAt);sentAt=-1;
-                    if(receipt==1&&inFlightOrder==5&&sentOrder.Id==inFlightId&&Time.realtimeSinceStartup+.16f<sentOrder.Until&&buffered.Count<4){
-                        buffered.Enqueue(sentOrder);awaiting=0;sendAfter=Time.realtimeSinceStartup+.13f;return;
+                    if(receipt==1&&inFlightOrder==5&&Time.realtimeSinceStartup+.16f<sentOrder.Until&&buffered.Count<4){
+                        sentOrder.BusyRetry=true;buffered.Enqueue(sentOrder);awaiting=0;sendAfter=Time.realtimeSinceStartup+.13f;return;
                     }
                     if(receipt==0)Confirmed(route,rate);
                     else if(inFlightOrder==5||inFlightOrder==7)RejectEnd(inFlightValue);
@@ -290,14 +302,14 @@ namespace KLAX {
             if(!stale&&(remote==null||remote.Shift!=f.Shift)){ResetWindow();corners.Clear();}
             RadarSample(f,Time.realtimeSinceStartup,stale);
             if(stale)return;latestShift=f.Shift;latestFrame=f.Seq;
-            if(remote==null||remote.Shift!=f.Shift){ResetShared();ResetGestures();selectedPlane=dragId=0;awaiting=lastRequest=0;feedbackUntil=0;}
+            if(remote==null||remote.Shift!=f.Shift){ResetShared();ResetOrders();selectedPlane=dragId=0;}
             previousFrame=Connected&&remote.Shift==f.Shift?remote:null;
             Smooth(f);
             bool newShift=remote==null||remote.Shift!=f.Shift;
-            if(newShift){waitingDetails=true;detailRequest=0;ackId=0;shownArrivals.Clear();recent.Clear();}
+            if(newShift){hasDetails=false;waitingDetails=true;detailRequest=0;ackId=0;shownArrivals.Clear();recent.Clear();}
             MirrorPairs(f);
             remote=f;received=p.Seen=Time.realtimeSinceStartup;
-            if(newShift){Record(Header());History(B(17)+" ✓");}
+            if(newShift){RecordSession();History(B(17)+" ✓");}
             if(f.EndCode!=0&&lastEnd==0)History(EventText(f.EndKind,f.EndCode));
             lastEnd=f.EndCode;
             NoticeChanges(f);ApplyAlerts(f);
@@ -331,6 +343,7 @@ namespace KLAX {
         if(q.Order==5){
             p.ReceiptSeq=q.Seq;p.LastReceipt=ack;p.ReceiptTask=q.Id;p.ReceiptEnd=q.Value;
         }
+        if(MetricsOn){commandCount++;if(result!=0)commandRefused++;}
         if(result!=0){
             rejections++;SyncNote("guest order result="+result);
             if(q.Order==5||q.Order==7)RejectEnd(q.Value);
@@ -340,10 +353,11 @@ namespace KLAX {
     }
     // One outstanding command per guest. Acknowledgements are addressed only
     // to the sender. Other seats continue to receive the authoritative scope.
-    int awaiting,feedback,lastRequest;
+    int awaiting,feedback,lastRequest,commandCount,commandRefused,commandRetries;
     string feedbackCall;
     float feedbackUntil;
     void Feedback(int result){
+        if(MetricsOn){commandCount++;if(result!=0)commandRefused++;}
         if(result!=0)SyncNote("order result="+result);
         Record("ack seq="+awaiting+" id="+inFlightId+" result="+result+" "+(result>=0&&result<causes.Length?causes[result]:"unknown"));
         if(result!=0)History(feedbackCall+" / "+Reason(result));
@@ -355,25 +369,34 @@ namespace KLAX {
         if(order==5&&(awaiting!=0&&inFlightId==id||buffered.Any(q=>q.Id==id)))return;
         var t=Array.Find(remote.Planes,x=>x.Id==id);
         if(!t.Selectable)return;
+        if(order==2&&t.Tcas>0&&t.Tcas<3)order=9+t.Tcas;
         if(buffered.Count>=4){
             if(awaiting==0){feedbackCall=t.Call;Feedback(1);}
             return;
         }
-        buffered.Enqueue(new Pending{Id=id,Order=order,Value=value,State=t.State,Call=t.Call,Until=Time.realtimeSinceStartup+1.25f});
-        if(order!=2&&order!=3)selectedPlane=dragId=0;
+        buffered.Enqueue(new Pending{Id=id,Order=order,Value=value,Maneuver=order==10||order==11?t.Maneuver:0,State=t.State,Call=t.Call,Until=Time.realtimeSinceStartup+1.25f});
+        if(order!=2&&order!=3&&order<10)selectedPlane=dragId=0;
         FlushOrders();
     }
-    struct Pending {public int Id,Order,Value,State;public float Until;public string Call;}
+    struct Pending {public int Id,Order,Value,State,Maneuver;public float Until;public bool BusyRetry;public string Call;}
     readonly Queue<Pending> buffered=new Queue<Pending>();
     float sendAfter;bool receiptRetried;
+    void ResetOrders(){
+        buffered.Clear();ResetGestures();
+        sentOrder=default(Pending);awaiting=lastRequest=0;
+        receiptRetried=false;sentAt=-1;feedbackUntil=sendAfter=0;
+    }
     void FlushOrders(){
         float now=Time.realtimeSinceStartup;
-        if(awaiting!=0&&now>=feedbackUntil){buffered.Clear();Feedback(5);}
+        if(awaiting!=0&&now>=feedbackUntil){
+            while(buffered.Count!=0&&buffered.Peek().Until<now)buffered.Dequeue();
+            Feedback(5);
+        }
         if(!FreshRadar){buffered.Clear();return;}
         // Only repeat the exact request stamp. The host replays the receipt,
         // never the action. A fresh stamp is used only after an explicit busy reply.
         if(link!=null&&!remote.Paused&&awaiting!=0&&inFlightOrder==5&&!receiptRetried&&now-sentAt>.65f){
-            receiptRetried=true;
+            receiptRetried=true;if(MetricsOn)commandRetries++;
             link.Send(Wire.Encode(new Request{Shift=remote.Shift,Seq=awaiting,Id=inFlightId,Order=5,Value=inFlightValue}),true);
         }
         if(link==null||remote.Paused||awaiting!=0||remote.Seq<=lastRequest||now<sendAfter)return;
@@ -381,11 +404,11 @@ namespace KLAX {
             var q=buffered.Dequeue();
             var t=Array.Find(remote.Planes,x=>x.Id==q.Id);
             feedbackCall=q.Call;
-            if(now>q.Until||t.State!=q.State||!t.Selectable||q.Order!=5&&t.Call!=q.Call){Feedback(3);continue;}
-            sentOrder=q;inFlightId=q.Id;inFlightOrder=q.Order;inFlightValue=q.Value;
+            if(now>q.Until||!CanTransition(q.State,t.State,q.Order)||!t.Selectable||q.Order!=5&&t.Call!=q.Call){Feedback(3);continue;}
+            sentOrder=q;
             receiptRetried=false;sentAt=now;awaiting=lastRequest=remote.Seq;feedbackUntil=now+2;sendAfter=now+.11f;
             Record("send id="+q.Id+" op="+q.Order+" seq="+remote.Seq);
-            try{link.Send(Wire.Encode(new Request{Shift=remote.Shift,Seq=remote.Seq,Id=q.Id,Order=q.Order,Value=q.Value}),true);}
+            try{link.Send(Wire.Encode(new Request{Shift=remote.Shift,Seq=remote.Seq,Id=q.Id,Order=q.Order,Value=q.Value,Maneuver=q.Maneuver}),true);}
             catch(Exception ex){NetworkFailed(ex);}
             return;
         }

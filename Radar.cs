@@ -136,7 +136,7 @@ namespace KLAX {
     }
     bool OrderButton(Rect box,string label,bool enable,bool click,int order,int value){
         bool over=box.Contains(Event.current.mousePosition);
-        enable=enable&&!remote.Paused&&awaiting==0&&remote.Seq>lastRequest;
+        enable=enable&&!remote.Paused&&buffered.Count<4;
         Fill(box,enable&&over?new Color(.34f,.34f,.34f):new Color(.20f,.20f,.20f,.96f));
         GUI.color=enable?Color.white:Color.gray;
         Fit(box,label,caption);GUI.color=Color.white;
@@ -158,15 +158,15 @@ namespace KLAX {
     float hostWidth;
     void DrawStation(float s){
         if(!guest&&!networkError){
-            int count=link==null?0:link.Count;
+            int count=Room.StartNoticeFailed?-2:link==null?0:link.Count;
             if(hostCount!=count||hostLocale!=language||hostSize!=caption.fontSize){
                 hostCount=count;hostLocale=language;hostSize=caption.fontSize;
-                hostLine=Local(words[19]+"   /   "+count+"  F9");
+                hostLine=count==-2?Ui.T("Steam timeout")+"   /   F9":Local(words[19]+"   /   "+count+"  F9");
                 hostWidth=caption.CalcSize(new GUIContent(hostLine)).x;
             }
             float span=Mathf.Min(Screen.width*.88f,hostWidth+36*s);
             var bar=new Rect((Screen.width-span)*.5f,Screen.height-36*s,span,30*s);
-            Fill(bar,PanelColor);
+            Fill(bar,count==-2?new Color(.46f,.22f,.04f,.96f):PanelColor);
             if(hostWidth<=span)GUI.Label(bar,hostLine,caption);else Fit(bar,hostLine,caption);
             HostLabels(s);return;
         }
@@ -192,13 +192,54 @@ namespace KLAX {
             x=Screen.width-width-8*s;
         }
         Fill(new Rect(x,Screen.height-36*s,width,30*s),PanelColor);
-        if(notice)Fill(new Rect(x,Screen.height-36*s,3*s,30*s),awaiting!=0||buffered.Count>0?Gold:feedback==0?Mint:ClosedInk);
+        if(notice)Fill(new Rect(x,Screen.height-36*s,3*s,30*s),awaiting!=0||buffered.Count>0?Color.white:feedback==0?Mint:feedback==1||feedback==3||feedback==5?Gold:ClosedInk);
         Fit(new Rect(x,Screen.height-35*s,width,28*s),line,caption);
         if(!guest){if(mode=="host")HostLabels(s);return;}
         if(Connected)DrawDeck(s);
     }
     static float ScopeScale {get{return Mathf.Clamp(Mathf.Min(Screen.height/900f,Screen.width/1440f),.87f,4f);}}
+    bool RecoveryButton(Vector2 point,string label,float z){
+        var r=Centered(point,264*z,39*z);
+        bool hover=r.Contains(Event.current.mousePosition);
+        if(Event.current.type==EventType.Repaint){
+            Fill(r,hover?new Color(.26f,.32f,.37f):new Color(.14f,.16f,.19f));
+            Fit(r,label,caption);
+        }
+        return GUI.Button(r,GUIContent.none,GUIStyle.none);
+    }
+    void ExitGuest(){
+        Room.CloseRoom();
+        level.BackToEditor();
+    }
     void OnGUI(){
+        if(guest&&failed&&level){
+            // The local simulation has ended. A new Steam link alone cannot restart it.
+            float size=ScopeScale;
+            Fonts(size);
+            var middle=new Vector2(Screen.width*.5f,Screen.height*.5f);
+            if(Event.current.type==EventType.Repaint){
+                Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.1f,.1f,.12f,1));
+                Fit(Centered(middle-Vector2.up*63*size,360*size,30*size),Ui.T("Shared radar"),title);
+                Fit(Centered(middle-Vector2.up*25*size,Mathf.Min(Screen.width-30,580*size),28*size),Ui.T("Return to a blank editor to rejoin."),caption);
+            }
+            if(RecoveryButton(middle+Vector2.up*27*size,Ui.T("Leave"),size))ExitGuest();
+            return;
+        }
+        if(guest&&!ScopeReady&&level&&!level.ShowingPauseMenu&&!level.ShowingOptions&&!Room.Visible){
+            float z=ScopeScale;
+            Fonts(z);
+            if(Event.current.type==EventType.Repaint)Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.1f,.1f,.12f,1));
+            if(reporting){ReportWindow();return;}
+            var center=new Vector2(Screen.width*.5f,Screen.height*.5f);
+            GUI.Label(Centered(center-Vector2.up*45*z,360*z,28*z),"KLAX   ·   …   /   F9",title);
+            if(RecoveryButton(center,Ui.T("Multiplayer")+"   /   F9",z))Room.Toggle();
+            bool retryAvailable=Time.realtimeSinceStartup-lastFresh>1.2f&&!string.IsNullOrEmpty(Room.Peers);
+            if(retryAvailable&&RecoveryButton(center+Vector2.up*47*z,B(17)+"  >",z))Reconnect();
+            if(RecoveryButton(center+Vector2.up*(retryAvailable?94:47)*z,Ui.T("Leave"),z)){
+                ExitGuest();
+            }
+            return;
+        }
         if(failed){DrawFinal();return;}
         if(!level||!cam||(UpgradeManager.Instance&&UpgradeManager.Instance.HasShowingUpgradePanel)||level.ShowingPauseMenu||level.ShowingOptions||(!guest && clock==null))return;
         if(!guest&&!panel&&!reporting&&Event.current.type!=EventType.Repaint)return;
@@ -219,7 +260,7 @@ namespace KLAX {
             DrawSix(s);
             if(guest&&!Connected)return;
             var n=guest?remote.Alert:LocalNotice();
-            DrawSeven(s,n);SharedHud(s,n);DrawExit(s,n);
+            DrawEight(s,n);DrawSeven(s,n);SharedHud(s,n);DrawExit(s,n);
             if(n.Points>0){
                 var score=new Rect(8*s,Screen.height-40*s,82*s,26*s);
                 Fill(score,PanelColor);Fit(score,"KLAX +"+n.Points,caption);
@@ -229,7 +270,7 @@ namespace KLAX {
             if((n.Kind==2||n.Kind==18) && n.Stage>0)DrawFormation(s);
             if(n.Kind>=6)DrawSpecial(s,n);
             if(n.Kind==3 && radius>0){
-                DrawZone(zone,radius,hazardWarning?new Color(1,.32f,.18f):new Color(1,.63f,.11f));
+                DrawZone(zone,FireRadius(),hazardWarning?new Color(1,.32f,.18f):new Color(1,.63f,.11f));
                 var p=ScreenPoint(zone);
                 GUI.Label(new Rect(p.x-70*s,p.y-12*s,140*s,24*s),Local(words[9]),caption);
             }

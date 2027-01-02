@@ -210,9 +210,9 @@ namespace KLAX {
         if(!ring)ring=Mark(2);
         var p=ScreenPoint(pos);
         float r=size*PixelsPerUnit;
-        // Preserve the world radius. A second pass firms up very small mip levels.
+        // Render one pass at every zoom.
         GUI.color=color;
-        if(r<28*ScopeScale)GUI.DrawTexture(new Rect(p.x-r,p.y-r,2*r,2*r),ring);
+        
         GUI.DrawTexture(new Rect(p.x-r,p.y-r,2*r,2*r),ring);
     }
     void DrawFormation(float s){

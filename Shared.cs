@@ -17,9 +17,11 @@ namespace KLAX {
         RouteEcho e;
         return FreshRadar&&echoes.TryGetValue(id,out e)&&Time.unscaledTime-e.Start<.22f+e.Fade;
     }
-    int PreviewTarget {get{return selectedPlane!=0?selectedPlane:hoverId;}}
+    int clicked;float clickEnd;
+    int PreviewTarget {get{return Time.realtimeSinceStartup<clickEnd?clicked:0;}}
     void Confirmed(float[] route,float rate){
-        if(inFlightOrder==2||inFlightOrder==3||inFlightOrder==5)return;
+        if(inFlightOrder==2||inFlightOrder==3||inFlightOrder==5||inFlightOrder>=10)return;
+        if(clicked==inFlightId)clicked=0;
         if(previewId==inFlightId)previewId=0;
         nextQuery=0;
         echoes.Remove(inFlightId);
@@ -54,15 +56,15 @@ namespace KLAX {
         }
     }
     void UpdatePointers(){
-        if(link==null||ReportPaused||Room.Visible||panel||(guest?!FreshRadar:link.Count==0))return;
+        if(link==null||ReportPaused||Room.Visible||panel||(guest?!ScopeReady||!FreshRadar:link.Count==0))return;
         var mouse=Input.mousePosition;
         int kind=Input.GetMouseButtonDown(2)||Input.GetKeyDown(KeyCode.P)?1:Input.GetKeyDown(KeyCode.H)?2:0;
         if(kind==0&&Time.unscaledTime<nextPointer)return;
         if(!Application.isFocused||!cam.pixelRect.Contains(mouse))return;
         nextPointer=Time.unscaledTime+.083f;
         var loc=(Vector2)cam.ScreenToWorldPoint(mouse);
-        int id=guest?selectedPlane:hostPick;
-        if(id!=0){controllerId=id;claimUntil=Time.unscaledTime+.65f;}
+        int id=guest?(kind==0?dragId:selectedPlane):hostPick;
+        if(id!=0){controllerId=id;claimUntil=Time.unscaledTime+.23f;}
         else if(kind==0&&Time.unscaledTime<claimUntil)id=controllerId;
         if(guest&&kind==0&&id==0&&railBox.Contains(new Vector2(mouse.x,Screen.height-mouse.y)))kind=4;
         if(kind==2){
@@ -122,6 +124,7 @@ namespace KLAX {
             if(r==null||r.ReadInt64()!=(guest?remote.Shift:shift))return;
             int seq=r.ReadInt32(),now=guest?remote.Seq:serial;
             if(seq<1||seq<now-10||seq>now+(guest?5:0))return;
+            if(guest&&(type==14&&data.Length<=240||type==15&&data.Length==22)){Radio(r,type);return;}
             if(type==13&&!guest&&data.Length==17){ResendDetails(p);return;}
             if(type==12&&guest&&data.Length==21){ackId=r.ReadInt32();return;}
             if(type==11&&!guest&&data.Length==22){ReportRequest(p,r.ReadInt32(),r.ReadBoolean());return;}
@@ -231,12 +234,13 @@ namespace KLAX {
             bool drag=guest?dragId!=0:hostPick!=0;
             bool departure=guest?drag&&Array.Exists(remote.Planes,t=>t.Id==dragId&&t.State==4):TakeoffTask.CurrentCommandingTakeoffTask!=null;
             bool ocean=n.Kind==(int)Incident.Ocean&&n.Stage==2;
-            bool stop=drag?(departure?noT:noL):ocean?noL&&noT:noL||noT;
+            bool stop=drag?(departure?noT:noL):noL&&noT;
+            if(!drag&&noL!=noT&&(deckStops&(1<<i))==0)FlowHint(p,d,noL,ocean,s);
             bool marked=(deckStops&(1<<i))!=0;
             if(stop&&!marked)EndGlyph(i,p,s,true,false,StopColor);
             else if(!stop&&forecast&&!marked)EndGlyph(i,p,s,false,false,Gold);
             else if(!stop&&!marked&&advise)EndGlyph(i,p,s,true,false,Gold);
-            else if(!stop&&!marked&&ocean)EndGlyph(i,p,s,false,false,noL?Gold:Mint);
+            else if(!stop&&!drag&&noL!=noT){}
             else if(!stop&&(occupied||noL!=noT))Icon(p,5*s,0,Gold);
             if(Vector2.Distance(Event.current.mousePosition,p)>14*s)continue;
             string msg=EndName(i);

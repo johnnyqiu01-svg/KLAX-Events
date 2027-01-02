@@ -128,15 +128,16 @@ namespace KLAX {
     }
     static bool TooTight(Vector2 delta,Vector2 dir,float radius){
         float d=delta.magnitude;
-        if(d<.20f||radius<=.2f)return false;
+        if(d<.035f||radius<=.02f)return false;
         float lateral=Mathf.Abs(delta.x*dir.y-delta.y*dir.x);
-        return d*d+.04f<2*(radius-.20f)*lateral||d<.6f*radius&&Vector2.Dot(delta,dir)<-.5f*d;
+        return d*d+.0025f<2*Mathf.Max(0,radius-.035f)*lateral||
+               d<radius&&Vector2.Dot(delta,dir)<-.65f*d;
     }
     static bool Feasible(Aircraft a,Waypoint w){
-        if(!a||!w||a.OnTheGround||w is WaypointAutoHover||w is WaypointAutoLanding)return true;
+        if(!a||!w||a.OnTheGround&&!Rolling(a)||w is WaypointAutoHover||w is WaypointAutoLanding)return true;
         float angle=a.heading*Mathf.Deg2Rad;
         return !TooTight(w.transform.position-a.transform.position,new Vector2(Mathf.Sin(angle),Mathf.Cos(angle)),
-            a.speed*Aircraft.SpeedScale/Mathf.Max(.1f,Aircraft.TurnSpeed*Mathf.Deg2Rad));
+            a.TurningRadius);
     }
     static void CheckTurn(Aircraft __instance,ref bool __0){
         var s=currentSector;var a=__instance;

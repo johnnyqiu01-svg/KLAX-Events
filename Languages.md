@@ -1,4 +1,4 @@
-# KLAX Events 1.6.2 Beta 7 · Quick reference
+# KLAX Events 1.6.2 Beta 8 · Quick reference
 
 The controls, room panel and alerts follow the local game language automatically. The tested MOD build offers the first 15 languages. Hungarian and Serbian Latin are included for builds that expose those choices. Locale variants share the corresponding translation.
 

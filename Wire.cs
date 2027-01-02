@@ -12,7 +12,8 @@ namespace KLAX {
     public float X,Y,Angle,Radius;
     public int Id,State,Alt,Goal,Speed,SpeedGoal,MaxSpeed;
     public byte R,G,B,Shape;
-    public byte Native,Reward;
+    public byte Tcas,Native,Reward;public bool Crossing;
+    public int Maneuver;
     public byte Warning,Blink,Flags,ProtectedStrip;
     public bool HasExit;
     public float ExitX,ExitY;
@@ -31,6 +32,7 @@ namespace KLAX {
     public int Held,Final,Advice,PairFocus,EndCode,EndKind;
     public float Seconds,PairProgress;
     public bool Selecting,Reporting;
+    public int Delivered,WX,Engine,Inbound=100,Outbound=100,GapMin,GapMax;
     public int Seq,Closed,Wind,Day,Pairs,Low;
     public float Hand;
     public bool Paused,BothEnds;
@@ -41,10 +43,10 @@ namespace KLAX {
  }
  internal sealed class Request {
     public long Shift;
-    public int Seq,Id,Order,Value;
+    public int Seq,Id,Order,Value,Maneuver;
  }
  internal static class Wire {
-    const int Magic=0x11414C4B;
+    const int Magic=0x13414C4B;
     internal const int Max=12288;
     internal static byte[] Hello=BitConverter.GetBytes(Magic);
     internal static bool Greeting(byte[] b){return b.Length==4 && BitConverter.ToInt32(b,0)==Magic;}
@@ -59,19 +61,20 @@ namespace KLAX {
     }
     internal static byte[] Encode(Request q){
         using(var s=new MemoryStream())using(var w=new BinaryWriter(s)){
-            Header(w,2,q.Shift,q.Seq);w.Write(q.Id);w.Write(q.Order);w.Write(q.Value);return s.ToArray();
+            Header(w,2,q.Shift,q.Seq);w.Write(q.Id);w.Write(q.Order);w.Write(q.Value);w.Write(q.Maneuver);return s.ToArray();
         }
     }
     internal static Request Command(byte[] b){
-        if(b.Length!=29)return null;
+        if(b.Length!=33)return null;
         using(var r=Open(b,2)){
             if(r==null)return null;
-            var q=new Request{Shift=r.ReadInt64(),Seq=r.ReadInt32(),Id=r.ReadInt32(),Order=r.ReadInt32(),Value=r.ReadInt32()};
+            var q=new Request{Shift=r.ReadInt64(),Seq=r.ReadInt32(),Id=r.ReadInt32(),Order=r.ReadInt32(),Value=r.ReadInt32(),Maneuver=r.ReadInt32()};
+            if((q.Order==10||q.Order==11)?q.Maneuver<=0:q.Maneuver!=0)return null;
             if(q.Id==0 || q.Seq<=0 || q.Shift<=0)return null;
             switch(q.Order){
                 case 0:case 8:return q.Value>=0&&q.Value<360?q:null;
                 case 1:return q.Value>=0&&q.Value<4?q:null;
-                case 2:case 3:return q.Value>=1&&q.Value<=3?q:null;
+                case 10:case 11:case 2:case 3:return q.Value>=1&&q.Value<=3?q:null;
                 case 4:return q.Value==0?q:null;
                 case 5:case 7:return q.Value>=0&&q.Value<8?q:null;
                 case 6:case 9:return q.Value!=0?q:null;
@@ -146,6 +149,8 @@ namespace KLAX {
             w.Write(f.Events);w.Write(f.Landings);w.Write(f.Departures);w.Write(f.Misses);w.Write(f.Alerts);w.Write((byte)f.Held);w.Write((byte)f.Final);
             w.Write((byte)f.Advice);w.Write(f.Selecting);w.Write((byte)f.PairFocus);w.Write(f.PairProgress);
             if(f.Weather.Length>720||f.Weather.Length%5!=0)throw new InvalidDataException();
+            w.Write(f.Delivered);w.Write(f.Engine);w.Write((sbyte)f.WX);
+            w.Write((byte)f.Inbound);w.Write((byte)f.Outbound);w.Write(f.GapMin);w.Write(f.GapMax);
             w.Write((byte)(f.Weather.Length/5));w.Write(f.Weather);
             w.Write(f.Phase);w.Write((ushort)Math.Min(65535,f.Rejections));w.Write((ushort)Math.Min(65535,f.Refusals));
             w.Write(f.Reporting);w.Write(f.Seconds);w.Write((byte)f.EndCode);w.Write((byte)f.EndKind);
@@ -173,7 +178,7 @@ namespace KLAX {
                     for(int j=0;j<count;j++)w.Write(p.FinalPath[j]);
                 }
                 w.Write(p.R);w.Write(p.G);w.Write(p.B);w.Write(p.Shape);
-                w.Write((byte)p.Alt);w.Write((byte)p.Goal);w.Write((byte)p.Speed);w.Write((byte)p.SpeedGoal);
+                w.Write((byte)(p.Tcas|(p.Crossing?4:0)));if(p.Tcas==1||p.Tcas==2)w.Write(p.Maneuver);w.Write((byte)p.Alt);w.Write((byte)p.Goal);w.Write((byte)p.Speed);w.Write((byte)p.SpeedGoal);
                 w.Write((byte)p.MaxSpeed);w.Write(p.HasExit);
                 if(p.HasExit){w.Write(p.ExitX);w.Write(p.ExitY);}
                 string call=p.Call??"";
@@ -189,6 +194,8 @@ namespace KLAX {
             var f=new Frame{Shift=r.ReadInt64(),Seq=r.ReadInt32(),Slots=Check(r.ReadByte(),0,64),WindMode=Check(r.ReadByte(),0,2),WindOn=r.ReadBoolean(),Occupied=r.ReadByte(),
                 Events=r.ReadInt32(),Landings=r.ReadInt32(),Departures=r.ReadInt32(),Misses=r.ReadInt32(),Alerts=r.ReadInt32(),Held=Check(r.ReadByte(),0,15),Final=Check(r.ReadByte(),0,15),
                 Advice=Check(r.ReadByte(),0,15),Selecting=r.ReadBoolean(),PairFocus=Check(r.ReadByte(),0,4),PairProgress=Number(r,0,1),
+                Delivered=Check(r.ReadInt32(),0,10000000),Engine=r.ReadInt32(),WX=Check(r.ReadSByte(),-2,24),
+                Inbound=Check(r.ReadByte(),50,150),Outbound=Check(r.ReadByte(),50,150),GapMin=Check(r.ReadInt32(),0,86400),GapMax=Check(r.ReadInt32(),0,86400),
                 Weather=r.ReadBytes(Check(r.ReadByte(),0,144)*5),Phase=r.ReadByte(),Rejections=r.ReadUInt16(),Refusals=r.ReadUInt16(),Reporting=r.ReadBoolean(),Seconds=Number(r,0,10000000),EndCode=Check(r.ReadByte(),0,4),EndKind=Check(r.ReadByte(),0,Dispatch.Names.Length-1),Paused=r.ReadBoolean(),BothEnds=r.ReadBoolean(),Closed=r.ReadByte(),Wind=Check(r.ReadUInt16(),0,360),Day=r.ReadUInt16(),Hand=Number(r,0,360),Pairs=Check(r.ReadByte(),0,3),Low=Check(r.ReadByte(),0,64),
                 X=Number(r),Y=Number(r),HalfWidth=Number(r,1,60),HalfHeight=Number(r,1,20)};
             if(f.Shift<=0||f.Seq<=0||f.Weather.Length%5!=0)return null;
@@ -221,7 +228,7 @@ namespace KLAX {
                 }
                 p.R=r.ReadByte();p.G=r.ReadByte();p.B=r.ReadByte();p.Shape=r.ReadByte();
                 if(p.Id==0||p.Shape>3)return null;
-                p.Alt=Check(r.ReadByte(),0,3);p.Goal=Check(r.ReadByte(),0,3);
+                int status=Check(r.ReadByte(),0,7);p.Tcas=(byte)(status&3);p.Crossing=(status&4)!=0;if(p.Tcas==1||p.Tcas==2)p.Maneuver=Check(r.ReadInt32(),1,int.MaxValue);p.Alt=Check(r.ReadByte(),0,3);p.Goal=Check(r.ReadByte(),0,3);
                 p.Speed=Check(r.ReadByte(),0,3);p.SpeedGoal=Check(r.ReadByte(),0,3);
                 p.MaxSpeed=Check(r.ReadByte(),0,3);p.HasExit=Check(r.ReadByte(),0,1)==1;
                 if(p.HasExit){if(p.State!=3)return null;p.ExitX=Number(r);p.ExitY=Number(r);}

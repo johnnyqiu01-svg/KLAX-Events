@@ -18,6 +18,11 @@ namespace KLAX {
         if(!Available())return;
         Open(box,control,multiline);
     }
+    static Rect KeyboardArea(Vector2 p,Vector2 q,int width,int height){
+        // Steam expects game-window pixels. Clip both corners before computing size.
+        return Rect.MinMaxRect(Mathf.Clamp(Mathf.FloorToInt(p.x),0,width),Mathf.Clamp(Mathf.FloorToInt(p.y),0,height),
+            Mathf.Clamp(Mathf.CeilToInt(q.x),0,width),Mathf.Clamp(Mathf.CeilToInt(q.y),0,height));
+    }
     internal static void Open(Rect box,string control,bool multiline){
         if(Time.realtimeSinceStartup<retry)return;
         retry=Time.realtimeSinceStartup+.4f;
@@ -25,11 +30,12 @@ namespace KLAX {
         try{
             var p=GUIUtility.GUIToScreenPoint(box.min);
             var q=GUIUtility.GUIToScreenPoint(box.max);
+            var area=KeyboardArea(p,q,Screen.width,Screen.height);
+            if(area.width<1||area.height<1)return;
             var kind=multiline?EFloatingGamepadTextInputMode.k_EFloatingGamepadTextInputModeModeMultipleLines:
                 EFloatingGamepadTextInputMode.k_EFloatingGamepadTextInputModeModeSingleLine;
             if(SteamManager.Initialized&&SteamUtils.IsOverlayEnabled()&&SteamUtils.ShowFloatingGamepadTextInput(kind,
-                Mathf.Clamp((int)p.x,0,Screen.width-1),Mathf.Clamp((int)p.y,0,Screen.height-1),
-                Mathf.Max(1,(int)(q.x-p.x)),Mathf.Max(1,(int)(q.y-p.y))))return;
+                (int)area.x,(int)area.y,(int)area.width,(int)area.height))return;
         }catch(Exception){}
         Sector.Logger.LogInfo("Steam keyboard unavailable. Use Steam + X or the local keypad.");
     }
@@ -95,6 +101,7 @@ namespace KLAX {
     }
     string Evidence(){
         var text=new StringBuilder(TimingSummary());
+        if(MetricsOn)text.Append(" orders=").Append(commandCount).Append(" refused=").Append(commandRefused).Append(" retries=").Append(commandRetries).Append(" details=").Append(hasDetails);
         if(MetricsOn)foreach(string s in syncHistory)text.Append("\n").Append(s);
         return text.ToString();
     }
@@ -181,7 +188,7 @@ namespace KLAX {
             eventClock=n.Kind<0?"":Words.Timer(n.Seconds);
             var name=Words.Heading(words,n);
             if(eventClock.Length>0&&name.EndsWith(eventClock,StringComparison.Ordinal))name=name.Substring(0,name.Length-eventClock.Length).TrimEnd();
-            eventTitle=Local(name);eventHint=Local(Words.Hint(words,n,guest));
+            eventTitle=Local(name);eventHint=FlightHint(n,Local(Words.Hint(words,n,guest)));
             if(shortRow)eventHint=eventTitle+"   /   "+eventHint;
             headingWidth=title.CalcSize(new GUIContent(eventTitle)).x;
             bannerWidth=caption.CalcSize(new GUIContent(eventHint)).x;

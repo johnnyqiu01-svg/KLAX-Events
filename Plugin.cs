@@ -6,7 +6,7 @@ using BepInEx;
 using UnityEngine;
 
 namespace KLAX {
- [BepInPlugin("local.klax.events","KLAX Events","1.6.2.7")]
+ [BepInPlugin("local.klax.events","KLAX Events","1.6.2.8")]
  public sealed class Plugin : BaseUnityPlugin {
     void Awake(){
         Sector.Logger=Logger; Sector.Configure(Config);
@@ -59,6 +59,7 @@ namespace KLAX {
     void Awake(){useGUILayout=false;}
     void OnDisable(){ ResetScene(); }
     void ResetScene(){
+        ReleasePace();lastPosition.Clear();converging.Clear();measuredAt=0;
         RestoreFrameBudget();
         StopSix();
         lowExit=null;nextExitCheck=0;
@@ -91,7 +92,7 @@ namespace KLAX {
         if(Tracing)TraceInfo("Camera "+cam.orthographicSize+" to "+cameraLimit);
         foreach(var r in strips) if(Tracing)TraceInfo("Runway "+r.nominalHeading+r.LeftRright+" at "+r.transform.position+" starts "+r.PILSStart.position+" / "+r.TakeoffStart.transform.position);
         StartStation();InitFive();InitSix();
-        LimitCatchUp();
+        LimitCatchUp();AdjustPace();
         StartCoroutine(WarmRadar());
         if(guest)return;
         clock=new Dispatch(Environment.TickCount,firstMin,firstMax,restMin,restMax);
@@ -163,7 +164,7 @@ namespace KLAX {
             if(!level || failed || !level.isActiveAndEnabled) return;
             if(clock!=null && !(GameOverManager.Instance && GameOverManager.Instance.GameOverFlag))CheckPairClock();
             if(GameOverManager.Instance && GameOverManager.Instance.GameOverFlag) {
-                StopSix();Room.EndShift(); ShowFinal(); CloseLink(); Restore(); RestoreWind(); failed=true; return;
+                ReleasePace();StopSix();Room.EndShift(); ShowFinal(); CloseLink(); Restore(); RestoreWind(); failed=true; if(guest)Room.CloseRoom(); return;
             }
             if(clock==null && !guest) { Attach(); return; }
             // A tween may run before Update. Cap the outgoing radar view too.
@@ -189,7 +190,7 @@ namespace KLAX {
             if(clock.Active) Tick();
         }catch(Exception error){
             Logger.LogError(error);
-            StopSix();CloseLink();Restore();failed=true;
+            ReleasePace();StopSix();CloseLink();Restore();failed=true;if(guest)Room.CloseRoom();
         }
     }
     // The stock airspace card also raises the inbound growth ceiling.

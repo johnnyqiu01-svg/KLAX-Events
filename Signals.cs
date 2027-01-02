@@ -20,6 +20,9 @@ namespace KLAX {
     readonly Dictionary<int,float> blinking=new Dictionary<int,float>();
     static void Listen(Harmony h){
         Monitor(h,typeof(AudioManager),"PlayWithCallsign","SendCall",false);
+        Monitor(h,typeof(AudioManager),"PlayWithCallsignEV","EventCall",false);
+        Monitor(h,typeof(AudioManager),"PlayTakeOff","RunwaySound",false);
+        Monitor(h,typeof(AudioManager),"PlayLand","RunwaySound",false);
         Monitor(h,safety,"PlayCautionTone","SendCaution",false);
         Monitor(h,noticeType,"UpdateCollisionIcon","NoticeTime",true);
     }
@@ -29,16 +32,72 @@ namespace KLAX {
         var a=signalPlane.GetValue(__instance) as Aircraft;
         if(a&&(bool)signalActive.GetValue(__instance))s.blinking[a.GetInstanceID()]=(float)signalStart.GetValue(__instance);
     }
-    void ResetAlarms(){hazardSent=false;blinking.Clear();heardNumber=soundNumber=0;nextBell=0;}
+    void ResetAlarms(){hazardSent=false;blinking.Clear();heardNumber=0;nextBell=0;}
     static void SendCall(object[] __args){
         var s=currentSector;if(!OurSector(s)||__args.Length!=6)return;
         string path=__args[0] as string;if(path==null)return;
         int cut=path.LastIndexOf("/Random_",StringComparison.Ordinal);byte variant;
-        if(cut<0||!byte.TryParse(path.Substring(cut+8),out variant))return;
-        int k=Array.IndexOf(warnings,path.Substring(0,cut));if(k<0)return;
+        int k=cut<0?-1:Array.IndexOf(warnings,path.Substring(0,cut));
+        if(k<0||!byte.TryParse(path.Substring(cut+8),out variant)){s.RelayRadio(__args,false);return;}
+        if(k>=3&&k!=4)s.denialFrame=Time.frameCount;
         if(k==3)s.Record("cannot land request id="+(s.alarmFrame==Time.frameCount?s.alarmFlight:0));
         if(s.link==null||s.link.Count==0)return;
         s.SendAlarm(k,variant,Convert.ToByte(__args[2]),(float)__args[3],(bool)__args[4],(bool)__args[5]);
+    }
+    int denialFrame=-1;
+    static void EventCall(object[] __args){
+        var s=currentSector;if(OurSector(s)&&__args.Length==7)s.RelayRadio(__args,true);
+    }
+    static void RunwaySound(MethodBase __originalMethod){
+        var s=currentSector;if(!OurSector(s)||s.link==null||s.serial<1||s.link.Count==0)return;
+        s.link.Send(Side(15,s.shift,s.serial,w=>{w.Write(++s.soundNumber);w.Write(__originalMethod.Name=="PlayLand");}),true);
+    }
+    static bool RadioText(string v,int limit){
+        if(v.Length>limit)return false;
+        foreach(char c in v)if(!(c>='A'&&c<='Z'||c>='a'&&c<='z'||c>='0'&&c<='9'||c=='_'||c=='-'||c==' '))return false;
+        return true;
+    }
+    static bool ValidRadio(string path,string call,string voice){
+        if(path.Length>104||!RadioText(call,36)||!RadioText(voice,36))return false;
+        string[] parts=path.Split('/');
+        if(parts.Length>6)return false;
+        foreach(string part in parts)if(part.Length==0||!RadioText(part,48))return false;
+        return true;
+    }
+    void RelayRadio(object[] args,bool special){
+        string path=args[0] as string??"",call=args[1] as string??"",voice=special?(args[2] as string??""):"";
+        if(!ValidRadio(path,call,voice))return;
+        if(path.Contains("TooSteep")||path.Contains("Unable")||path.Contains("FailedToLand"))denialFrame=Time.frameCount;
+        if(serial<1||link==null||link.Count==0)return;
+        link.Send(Side(14,shift,serial,w=>{
+            w.Write(++soundNumber);w.Write(special);w.Write(path);w.Write(call);w.Write(voice);
+            w.Write(special?(byte)0:Convert.ToByte(args[2]));w.Write((float)args[3]);
+            w.Write((bool)args[4]);w.Write((bool)args[5]);w.Write(special&&(bool)args[6]);
+        }),true);
+    }
+    void Radio(BinaryReader r,int type){
+        if(!ScopeReady||!FreshRadar||remote.Paused||!AudioManager.instance)return;
+        int n=r.ReadInt32();if(n<=heardNumber)return;
+        var am=AudioManager.instance;
+        if(type==15){
+            bool land=r.ReadBoolean();heardNumber=n;
+            if(land)am.PlayLand();else am.PlayTakeOff();
+            if(SubtitlesManager.Instance){if(land)SubtitlesManager.Instance.SetLand();else SubtitlesManager.Instance.SetTakeOff();}
+            return;
+        }
+        bool ev=r.ReadBoolean();string path=r.ReadString(),call=r.ReadString(),voice=r.ReadString();
+        int character=r.ReadByte();float wait=r.ReadSingle();
+        bool ignore=r.ReadBoolean(),noise=r.ReadBoolean(),finish=r.ReadBoolean();
+        if(!ValidRadio(path,call,voice)||character>3||!(wait>=0&&wait<=30)||r.BaseStream.Position!=r.BaseStream.Length)return;
+        heardNumber=n;
+        if(call.Length==0)call=null;
+        am.StartCoroutine(ev?am.PlayWithCallsignEV(path,call,voice,wait,ignore,noise,finish):
+            am.PlayWithCallsign(path,call,(AudioManager.AudioCharacter)character,wait,ignore,noise));
+        var sub=SubtitlesManager.Instance;if(!sub)return;
+        if(path.Contains("AngleTooSteep"))sub.SetAngleTooSteep();
+        else if(path.Contains("VectorTo/Waypoint"))sub.SetVectorToWaypoint();
+        else if(path.Contains("VectorTo/Destination"))sub.SetVectorToDestination();
+        else if(path.Contains("LandingProfileEstablished"))sub.SetLandingProfileEstablished();
     }
     static void SendCaution(){
         var s=currentSector;if(OurSector(s))s.SendAlarm(11,0,0,0,false,false);
@@ -64,7 +123,7 @@ namespace KLAX {
         alertCrowdedUntil=Time.unscaledTime+2;
         int n=r.ReadInt32(),k=r.ReadByte(),v=r.ReadByte(),voice=r.ReadByte();
         float wait=r.ReadSingle();bool a=r.ReadBoolean(),b=r.ReadBoolean();
-        if(n<=heardNumber||k>11||v>32||voice>3||!(wait>=0&&wait<=15)||!FreshRadar||remote.Paused)return;
+        if(n<=heardNumber||k>11||v>32||voice>3||!(wait>=0&&wait<=15)||!ScopeReady||!FreshRadar||remote.Paused)return;
         heardNumber=n;
         if(k==3){
             int id=r.BaseStream.Length==34?r.ReadInt32():0;

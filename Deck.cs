@@ -78,7 +78,7 @@ namespace KLAX {
                 Mathf.Abs(delta.y)/Mathf.Max(1,v.height*.5f-pad));
             if(ratio>1)point=center+delta/ratio;
             if(point.y>Screen.height-2*pad)point.y=Screen.height-2*pad;
-            if(point.x<6*pad&&point.y>Screen.height-9*pad)point.y=Screen.height-9*pad;
+            // Controls yield to nearby tracks.
             if(point.x>Screen.width-7*pad)point.y=Mathf.Max(point.y,Mathf.Lerp(pad,3.6f*pad,Mathf.Clamp01((point.x-Screen.width+7*pad)/(2*pad))));
             if(remote.Alert.Kind>=0&&point.y<3.5f*pad)point.y=Mathf.Max(point.y,Mathf.Lerp(pad,3.5f*pad,Mathf.Clamp01((10*pad-Mathf.Abs(point.x-center.x))/(2*pad))));
         }
@@ -166,7 +166,7 @@ namespace KLAX {
             if(side==0&&railBox.height>0)y=Mathf.Min(y,railBox.y-8*s-h);
             if(side==1)x=Screen.width-w-10*s;
             if(side==2)x=145*s;
-            if(side==3)y=90*s;
+            if(side==3)y=149*s;
             var candidate=new Rect(Mathf.Clamp(x,0,Screen.width-w),Mathf.Clamp(y,85*s,Screen.height-h-6*s),w,h);
             int cost=candidate.Overlaps(railBox)?100:0;
             var pad=new Rect(candidate.x-24*s,candidate.y-22*s,w+48*s,h+44*s);
@@ -234,7 +234,7 @@ namespace KLAX {
         // A press followed by a short release opens the optional tap controls.
         // A continuous drag never opens or hits the button strip.
         if(up&&held&&!drop){
-            previewFocus=0;previewUntil=0;nextQuery=0;
+            clicked=selectedPlane;clickEnd=Time.realtimeSinceStartup+.9f;previewFocus=0;previewUntil=0;nextQuery=0;
             if(secondTap)selectedPlane=0;
             secondTap=false;trayFor=0;return;
         }
@@ -271,6 +271,10 @@ namespace KLAX {
                 Fill(new Rect(cx-span+6*s,cy-6*s,2*span-12*s,12*s),bar);
                 Icon(new Vector2(cx-span+6*s,cy),12*s,0,bar);
                 Icon(new Vector2(cx+span-6*s,cy),12*s,0,bar);
+                for(int j=0;j<Math.Min(count,remote.Slots);j++){
+                    var slot=SlotPoint(new Track(),j,count,s);
+                    Icon(slot,Mathf.Min(gap,Mathf.Max(42*s,gap*.75f)),0,new Color(.5f,.5f,.5f,.42f));
+                }
             }
         }
         foreach(var w in remote.Fixes){
@@ -278,9 +282,9 @@ namespace KLAX {
             float d=Vector2.Distance(mouse,p);
             if(d<nearFix&&chosen.Selectable&&!ground){waypoint=w.Id;nearFix=d;fixPos=p;}
             if(paint){
-                bool match=chosen.HasExit&&Mathf.Abs(w.X-chosen.ExitX)+Mathf.Abs(w.Y-chosen.ExitY)<.01f;
+                bool match=chosen.State==4&&chosen.Shape==w.Shape&&chosen.R==w.R&&chosen.G==w.G&&chosen.B==w.B||chosen.HasExit&&Mathf.Abs(w.X-chosen.ExitX)+Mathf.Abs(w.Y-chosen.ExitY)<.01f;
                 if(match||w.Id==waypoint)Icon(p,21*s,w.Shape,Color.white);
-                Icon(p,(match||w.Id==waypoint?15:10)*s,w.Shape,Ink(w));
+                Icon(p,(match||w.Id==waypoint?15:13)*s,w.Shape,Ink(w));
             }
         }
         foreach(var t in remote.Planes){
@@ -293,7 +297,7 @@ namespace KLAX {
             if(t.Selectable&&d<nearest){nearest=d;pick=t.Id;}
             if(!paint)continue;
             bool over=!blocked&&!railMoving&&d<16*s&&selectedPlane==0&&t.Selectable;
-            if((t.FinalPath==null||!FreshRadar)&&(over||selected&&!held||ShowingRoute(t.Id)))DrawTrail(t,p,s);
+            if(ShowingRoute(t.Id)||t.Id==PreviewTarget&&t.FinalPath==null)DrawTrail(t,p,s);
             if(t.ProtectedStrip!=0&&FreshRadar)ParallelMark(p,s,t.State==6);
             if(t.State==6){Icon(p,16*s,4,Lit(t)?StopColor:Color.gray,t.Angle);continue;}
             if(queued){
@@ -386,7 +390,7 @@ namespace KLAX {
                         Fill(box,PanelColor);Fit(box,text,caption);
                     }
                     if(click){
-                        if(end>=0){if(!closed)Issue(ground?5:7,end);else{RejectEnd(end);feedbackCall=chosen.Call;Feedback(ground&&(remote.Held&(1<<(end/2)))!=0?12:6);selectedPlane=0;}}
+                        if(end>=0){if(!closed)Issue(ground?5:7,end);else{if(AudioManager.instance)AudioManager.instance.PlayCanNotComply();RejectEnd(end);feedbackCall=chosen.Call;Feedback(ground&&(remote.Held&(1<<(end/2)))!=0?12:6);selectedPlane=0;}}
                         else if(chosen.State==3&&chosen.HasExit&&(fixPos-ScreenPoint(new Vector2(chosen.ExitX,chosen.ExitY))).sqrMagnitude<1)Issue(4,0);
                         else Issue(chosen.State==2?9:6,waypoint);
                         e.Use();return;
@@ -396,7 +400,7 @@ namespace KLAX {
                         Icon(mouse,33*s,chosen.Shape,Ink(chosen));Icon(mouse,27*s,chosen.Shape,Slate);
                         Icon(mouse,21*s,4,Color.white);
                     }
-                }else if((moved||drop)&&Vector2.Distance(mouse,from)>.75f*PixelsPerUnit&&pick!=selectedPlane){
+                }else if((moved||drop)&&Vector2.Distance(mouse,from)>Mathf.Max(9*s,.28f*PixelsPerUnit)){
                     int hdg=Bearing(mouse-from);
                     if(paint){
                         CommandArrow(from,mouse,s,new Color(1,1,1,.86f));
